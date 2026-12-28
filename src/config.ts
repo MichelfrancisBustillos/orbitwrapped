@@ -27,6 +27,14 @@ function ssoSettings(): SsoSettings | null {
   return { issuer: url("OIDC_ISSUER").href, clientId: required("OIDC_CLIENT_ID"), clientSecret: required("OIDC_CLIENT_SECRET"), name: process.env.OIDC_NAME?.trim() || "single sign-on" };
 }
 
+/** One admin's key, which lets people signed in with single sign-on use what they share instead of a key of their own. */
+const adminKey = process.env.BOOKORBIT_ADMIN_KEY?.trim() || null;
+if (adminKey && !/^[\x21-\x7e]+$/.test(adminKey)) throw new Error("BOOKORBIT_ADMIN_KEY isn't a BookOrbit API key");
+if (adminKey && !process.env.OIDC_ISSUER?.trim()) throw new Error("BOOKORBIT_ADMIN_KEY needs OIDC_ISSUER, because single sign-on is what proves who someone is");
+
+const gpu = process.env.GPU?.trim() || "false";
+if (!["true", "false"].includes(gpu)) throw new Error("GPU must be true or false");
+
 export const config = {
   /** The server this app is for. It is trusted, and may be on a private network. */
   bookorbitUrl: url("BOOKORBIT_URL").href.replace(/\/+$/, ""),
@@ -38,6 +46,9 @@ export const config = {
   secret,
   admins,
   sso: ssoSettings(),
+  adminKey,
+  /** Whether to create videos on an NVIDIA graphics card. */
+  gpu: gpu === "true",
   dataDir: process.env.DATA_DIR ?? "/data",
   port: Number(process.env.PORT ?? 8080),
 };

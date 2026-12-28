@@ -18,9 +18,22 @@ const GUEST_BYTES = 500 * 1024 ** 2;
 /** BookOrbit's answer was no use. The status is 0 when there was none, or when it wasn't BookOrbit's. */
 export class BookOrbitError extends Error {
   readonly status: number;
-  constructor(status: number, message: string) {
+  /** BookOrbit's own name for the problem, when it gave one. */
+  readonly code: string | null;
+  constructor(status: number, message: string, code: string | null = null) {
     super(message);
     this.status = status;
+    this.code = code;
+  }
+}
+
+type Options = { method?: "GET" | "POST"; headers?: Record<string, string> };
+function errorCode(body: Buffer): string | null {
+  try {
+    const { errorCode: code } = JSON.parse(body.toString("utf8")) as { errorCode?: unknown };
+    return typeof code === "string" ? code : null;
+  } catch {
+    return null;
   }
 }
 
@@ -28,7 +41,7 @@ export class BookOrbitError extends Error {
 export type Person = { id: number; name: string; username: string };
 
 /**
- * Reads from one BookOrbit server as one user. Only ever sends GET requests, and never follows redirects.
+ * Reads from one BookOrbit server as one user. Never changes anything there, and never follows redirects.
  * A guest server is one that a visitor typed in: it has to be on the public internet, and gets a limited allowance.
  */
 export class BookOrbit {
@@ -62,19 +75,20 @@ export class BookOrbit {
     return address;
   }
 
-  async #send(path: string, limit: number): Promise<{ status: number; retryAfter: string | undefined; body: Buffer }> {
+  async #send(path: string, limit: number, { method = "GET", headers = {} }: Options): Promise<{ status: number; retryAfter: string | undefined; body: Buffer }> {
     if (this.#left.requests-- <= 0 || this.#left.bytes <= 0) throw new BookOrbitError(0, "This server has used up its allowance");
     const address = this.#guest ? await this.#publicAddress() : null;
     const { protocol, hostname, port, host, pathname } = this.#base;
     const timeout = AbortSignal.timeout(TIMEOUT_MS);
     const options = {
+      method,
       agent: this.#agent,
       // Guests are reached at the address that was checked. Their name is still used for the certificate.
       hostname: address ?? hostname.replace(/^\[|\]$/g, ""),
       ...(protocol === "https:" ? { servername: hostname } : {}),
       port: port || (protocol === "https:" ? 443 : 80),
       path: `${pathname.replace(/\/+$/, "")}/api/v1${path}`,
-      headers: { host, "x-api-key": this.#apiKey, accept: "*/*" },
+      headers: { host, "x-api-key": this.#apiKey, accept: "*/*", ...(method === "POST" ? { "content-length": "0" } : {}), ...headers },
       signal: this.#deadline ? AbortSignal.any([timeout, this.#deadline]) : timeout,
     };
     return new Promise((resolve, reject) => {
@@ -95,20 +109,27 @@ export class BookOrbit {
     });
   }
 
-  async #request(path: string, limit: number): Promise<Buffer> {
+  async #request(path: string, limit: number, options: Options = {}): Promise<Buffer> {
     for (let waits = 0; ; waits++) {
-      const { status, retryAfter, body } = await this.#send(path, limit).catch((error: Error) => {
+      const { status, retryAfter, body } = await this.#send(path, limit, options).catch((error: Error) => {
         throw error instanceof BookOrbitError ? error : new BookOrbitError(0, `BookOrbit can't be read at ${path}: ${error.message}`);
       });
-      if (status === 200) return body;
-      if (status !== 429 || waits >= MAX_WAITS) throw new BookOrbitError(status, `BookOrbit answered ${status} for ${path}`);
+      if (status === 200 || status === 201) return body;
+      if (status !== 429 || waits >= MAX_WAITS) {
+        const code = errorCode(body);
+        throw new BookOrbitError(status, `BookOrbit answered ${status}${code ? ` ${code}` : ""} for ${path}`, code);
+      }
       const seconds = Math.min(60, Math.max(1, Number(retryAfter) || 15));
       await new Promise((resume) => setTimeout(resume, seconds * 1000));
     }
   }
 
-  async get<T>(path: string, shape: Shape<T>): Promise<T> {
-    const body = await this.#request(path, MAX_JSON);
+  get = <T>(path: string, shape: Shape<T>, headers: Record<string, string> = {}) => this.#ask(path, shape, { headers });
+  /** Only for announcing that shared insights are about to be read. */
+  post = <T>(path: string, shape: Shape<T>) => this.#ask(path, shape, { method: "POST" });
+
+  async #ask<T>(path: string, shape: Shape<T>, options: Options): Promise<T> {
+    const body = await this.#request(path, MAX_JSON, options);
     try {
       return shape(JSON.parse(body.toString("utf8")), "answer");
     } catch (error) {

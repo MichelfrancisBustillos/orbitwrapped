@@ -11,7 +11,7 @@ scene({
     const lines = [words.join(" "), last].filter(Boolean).map((text) => add(add(col, "div", "", "", { marginTop: "14px" }), "span", "display", text));
     fitAll(lines, 116);
     rise(lines, at + 0.2, { y: 60, d: 0.7, stagger: 0.12 });
-    rise(add(col, "p", "lead gold", `${duration(top.seconds)}, ${plural(top.books, "book")}`, { marginTop: "26px" }), at + 0.7);
+    rise(add(col, "p", "lead gold", top.books ? `${duration(top.seconds)}, ${plural(top.books, "book")}` : duration(top.seconds), { marginTop: "26px" }), at + 0.7);
     const row = add(col, "div", "", "", { display: "flex", gap: "22px", marginTop: "36px" });
     top.covers.slice(0, 4).forEach((id, i) => tl.fromTo(cover(row, id, 140), { x: 500, rotation: 24, opacity: 0 }, { x: 0, rotation: 0, opacity: 1, duration: 0.8, ease: "power3.out" }, at + 0.7 + i * 0.1));
     const list = add(col, "div", "", "", { marginTop: "34px", width: "690px" });

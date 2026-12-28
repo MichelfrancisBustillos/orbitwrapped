@@ -1,10 +1,10 @@
-import { personality } from "./personality.ts";
+import { personality, type Input } from "./personality.ts";
 import type { Read } from "./reading.ts";
 import type { Tally, TimedBook } from "./tally.ts";
 import type { Year } from "./year.ts";
 
-const ORBIT_COVERS = 12;
-const TOP = 5;
+export const ORBIT_COVERS = 12;
+export const TOP = 5;
 const DAY_MS = 86_400_000;
 
 /** Makes a book's cover available and returns its file name without extension, or null when it has none. */
@@ -12,8 +12,8 @@ export type CoverSource = (bookId: number) => Promise<string | null>;
 /** `sharedOnly` leaves out what "detailed" sharing in BookOrbit doesn't cover: highlights, ratings, the goal and the time of day. */
 type Choices = { name: string; hiddenBooks: number[]; sharedOnly?: boolean };
 
-const firstAuthor = (authors: string[]) => authors[0] ?? "Unknown author";
-const indexOfMax = (values: number[]) => (Math.max(...values) > 0 ? values.indexOf(Math.max(...values)) : null);
+export const firstAuthor = (authors: string[]) => authors[0] ?? "Unknown author";
+export const indexOfMax = (values: number[]) => (Math.max(...values) > 0 ? values.indexOf(Math.max(...values)) : null);
 
 function rankAuthors(books: TimedBook[]) {
   const authors = new Map<string, { name: string; seconds: number; bookIds: number[] }>();
@@ -35,7 +35,7 @@ function topNarrator(books: TimedBook[]): string | null {
   return [...narrators].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
 }
 
-function calendar(year: number, byDay: Map<string, number>) {
+export function calendar(year: number, byDay: Map<string, number>) {
   const days: number[] = [];
   let streak = 0;
   let longestStreak = 0;
@@ -48,6 +48,10 @@ function calendar(year: number, byDay: Map<string, number>) {
   }
   return { days, longestStreak };
 }
+
+/** A reading type, judged by the part of the year that has passed. */
+export const yearPersonality = (year: number, habits: Omit<Input, "daysElapsed">) =>
+  personality({ ...habits, daysElapsed: Math.min((Date.UTC(year + 1, 0, 1) - Date.UTC(year, 0, 1)) / DAY_MS, Math.ceil((Date.now() - Date.UTC(year, 0, 1)) / DAY_MS)) });
 
 /** Picks what the video shows. Hidden books are never named or shown, but still count in the totals. */
 export async function composeYear(year: number, totals: Tally, { name, hiddenBooks, sharedOnly = false }: Choices, cover: CoverSource): Promise<Year> {
@@ -96,13 +100,12 @@ export async function composeYear(year: number, totals: Tally, { name, hiddenBoo
     longestStreak,
     busiestWeekday: indexOfMax(totals.weekdays),
     busiestHour: indexOfMax(hours),
-    personality: personality({
+    personality: yearPersonality(year, {
       seconds: totals.seconds,
       listeningSeconds: totals.listeningSeconds,
       hours,
       weekdays: totals.weekdays,
       activeDays: totals.days.size,
-      daysElapsed: Math.min(days.length, Math.ceil((Date.now() - Date.UTC(year, 0, 1)) / DAY_MS)),
       topAuthor: authors[0] ?? null,
       topGenre: totals.genres[0] ?? null,
       genreCount: totals.genres.length,

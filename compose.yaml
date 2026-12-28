@@ -23,6 +23,8 @@ services:
       OIDC_ISSUER: ${OIDC_ISSUER:-}
       OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+      # Optional, needs single sign-on. One admin's BookOrbit key, so people don't need a key of their own. Read "Without API keys" in the README first.
+      BOOKORBIT_ADMIN_KEY: ${BOOKORBIT_ADMIN_KEY:-}
       # Shown on the sign-in button.
       OIDC_NAME: ${OIDC_NAME:-}
     volumes:

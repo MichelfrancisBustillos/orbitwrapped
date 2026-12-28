@@ -14,7 +14,7 @@ const MAX_SESSIONS = 50_000;
 const MAX_READS = 5000;
 const MAX_BOOKS = 3000;
 const MAX_SESSION_MS = 7 * DAY_MS;
-const AUDIO_FORMATS = ["m4b", "mp3", "m4a", "opus", "ogg", "flac"];
+export const AUDIO_FORMATS = ["m4b", "mp3", "m4a", "opus", "ogg", "flac"];
 const COMIC_FORMATS = ["cbz", "cbr", "cb7", "cbx"];
 
 export const TYPES = ["ebook", "audiobook", "comic", "magazine"] as const;

@@ -8,7 +8,7 @@ scene({
     rise(add(col, "p", "lead", top.books > 1 ? "You kept coming back to" : "You spent the most time with"), at + 0.05);
     const parts = top.name.split(" "), last = parts.pop();
     [parts.join(" "), last].filter(Boolean).forEach((text, i) => slam(tl, col, text, at + 0.25 + i * 0.16, { max: 210, style: { marginTop: "14px" } }));
-    rise(add(col, "p", "lead", `${duration(top.seconds)}, ${plural(top.books, "book")}`, { marginTop: "26px" }), at + 0.8);
+    rise(add(col, "p", "lead", top.books ? `${duration(top.seconds)}, ${plural(top.books, "book")}` : duration(top.seconds), { marginTop: "26px" }), at + 0.8);
     if (top.covers.length) {
       const row = add(col, "div", "", "", { display: "flex", gap: "16px", marginTop: "26px" });
       top.covers.slice(0, 4).forEach((id, i) => tl.fromTo(cover(row, id, 116), { y: 260, opacity: 0 }, { y: 0, opacity: 1, duration: 0.5, ease: "back.out(1.4)" }, at + 1 + i * 0.09));

@@ -3,7 +3,7 @@ import type { Year } from "./year.ts";
 const MIN_SECONDS = 5 * 3600;
 const percent = (share: number) => `${Math.round(share * 100)}%`;
 
-type Input = {
+export type Input = {
   seconds: number;
   listeningSeconds: number;
   /** Seconds by hour of day, and by weekday with 0 = Sunday. */

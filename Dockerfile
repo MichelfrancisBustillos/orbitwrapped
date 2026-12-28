@@ -1,4 +1,4 @@
-# OrbitWrapped: the web app and its CPU-only video renderer.
+# OrbitWrapped: the web app and its video renderer.
 FROM node:22-bookworm-slim
 
 LABEL org.opencontainers.image.title="OrbitWrapped" \
@@ -17,7 +17,7 @@ ENV HYPERFRAMES_NO_TELEMETRY=1 DO_NOT_TRACK=1 CONTAINER=true PUPPETEER_SKIP_DOWN
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates curl unzip xz-utils fontconfig fonts-liberation fonts-noto-core fonts-noto-color-emoji \
       libgbm1 libnss3 libatk-bridge2.0-0 libdrm2 libxcomposite1 libxdamage1 libxrandr2 \
-      libcups2 libasound2 libpangocairo-1.0-0 libxshmfence1 libxkbcommon0 libxfixes3 \
+      libcups2 libasound2 libpangocairo-1.0-0 libxshmfence1 libxkbcommon0 libxfixes3 libegl1 libgles2 \
     && rm -rf /var/lib/apt/lists/*
 
 RUN curl -fsSL -o /tmp/ffmpeg.tar.xz "$FFMPEG_RELEASE/$FFMPEG_BUILD-linux64-gpl-8.1.tar.xz" \
@@ -31,6 +31,10 @@ RUN npx --yes @puppeteer/browsers install chrome-headless-shell@${CHROME_VERSION
 
 ENV PRODUCER_HEADLESS_SHELL_PATH=/usr/local/bin/chrome-headless-shell \
     PUPPETEER_EXECUTABLE_PATH=/usr/local/bin/chrome-headless-shell
+
+# Lets the browser find an NVIDIA driver that Docker adds to the container. It does nothing without one.
+RUN mkdir -p /usr/share/glvnd/egl_vendor.d \
+    && echo '{"file_format_version":"1.0.0","ICD":{"library_path":"libEGL_nvidia.so.0"}}' > /usr/share/glvnd/egl_vendor.d/10_nvidia.json
 
 RUN npm install -g hyperframes@${HYPERFRAMES_VERSION}
 

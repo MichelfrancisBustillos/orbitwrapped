@@ -1,0 +1,14 @@
+# Creates videos on an NVIDIA graphics card. Turn it on in .env with: COMPOSE_FILE=compose.yaml:compose.gpu.yaml
+services:
+  orbitwrapped:
+    environment:
+      GPU: "true"
+      # Drawing, video encoding, and the driver's own tools.
+      NVIDIA_DRIVER_CAPABILITIES: graphics,video,utility
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]

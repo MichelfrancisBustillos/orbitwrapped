@@ -5,6 +5,8 @@ import type { Job, Store } from "./store.ts";
 
 const TIMEOUT_MS = 45 * 60_000;
 const MAX_ATTEMPTS = 2;
+/** Left to itself, the card makes files twice as large as the processor does. This gives the same size and looks the same. */
+const GPU_QUALITY = "22";
 const WORKER_MEMORY = 1024 ** 3;
 
 /** One worker per CPU, with 1 GB each. Left to itself, the renderer uses only one when the container has a memory limit. */
@@ -19,14 +21,16 @@ export class Renderer {
   readonly #projectDir: (id: string) => string;
   readonly #videoFile: (id: string) => string;
   readonly #scratchDir: string;
+  readonly #gpu: boolean;
   #current: { id: string; child: ChildProcess } | null = null;
   #stopping = false;
 
-  constructor(store: Store, projectDir: (id: string) => string, videoFile: (id: string) => string, scratchDir: string) {
+  constructor(store: Store, projectDir: (id: string) => string, videoFile: (id: string) => string, scratchDir: string, gpu: boolean) {
     this.#store = store;
     this.#projectDir = projectDir;
     this.#videoFile = videoFile;
     this.#scratchDir = scratchDir;
+    this.#gpu = gpu;
   }
 
   /** Picks up where the last run stopped. A video that was cut off twice is given up, in case it is what stops the app. */
@@ -63,13 +67,13 @@ export class Renderer {
     if (pid) process.kill(-pid, "SIGKILL");
   }
 
-  #render(job: Job) {
+  #render(job: Job, gpu = this.#gpu) {
     this.#store.startJob(job.id);
     // The renderer keeps large temporary files beside its output and leaves them when it is stopped.
     rmSync(this.#scratchDir, { recursive: true, force: true });
     mkdirSync(this.#scratchDir);
     const output = `${this.#scratchDir}/video.mp4`;
-    const args = ["-n", "10", "hyperframes", "render", this.#projectDir(job.project), "--no-browser-gpu", "--workers", String(workers()), "--output", output];
+    const args = ["-n", "10", "hyperframes", "render", this.#projectDir(job.project), ...(gpu ? ["--browser-gpu", "--gpu", "--crf", GPU_QUALITY] : ["--no-browser-gpu"]), "--workers", String(workers()), "--output", output];
     const child = spawn("nice", args, { detached: true, stdio: ["ignore", "pipe", "pipe"] });
     this.#current = { id: job.id, child };
     const timer = setTimeout(() => this.#kill(), TIMEOUT_MS);
@@ -92,6 +96,11 @@ export class Renderer {
       this.#current = null;
       if (this.#stopping) return;
       const wanted = this.#store.job(job.id) !== undefined;
+      if (wanted && !ok && gpu) {
+        // The card may be busy or out of memory, which the processor doesn't mind.
+        console.error(`Video ${job.id} failed on the graphics card (${why}), so it is created again without it:\n${tail}`);
+        return this.#render(job, false);
+      }
       if (wanted && ok) renameSync(output, this.#videoFile(job.id));
       rmSync(this.#scratchDir, { recursive: true, force: true });
       if (wanted) this.#store.finishJob(job.id, ok ? "done" : "failed");

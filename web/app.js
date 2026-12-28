@@ -2,6 +2,7 @@
 const signedOut = (message) => showSignIn(message);
 const SSO_MESSAGES = {
   failed: "Single sign-on didn't work. Try again, or ask your admin to check the app's log.",
+  unknown: "BookOrbit has no account with your username. Open BookOrbit once to create it, then sign in here again. Or paste a BookOrbit key.",
   renew: "BookOrbit no longer accepts your saved key. Paste a new one.",
 };
 let linking = null, servers = null;
@@ -19,7 +20,8 @@ $("#server").addEventListener("input", fillServer);
 async function showSignIn(message = "") {
   $("#studio").hidden = $("#account").hidden = true;
   $("#sign-in").hidden = false;
-  $("#key-form .error").textContent = message;
+  $("#sign-in-message").textContent = message;
+  $("#key-form .error").textContent = "";
   const options = await api("GET", "/api/options");
   linking = options.linking;
   servers = options.servers;
@@ -30,6 +32,10 @@ async function showSignIn(message = "") {
   $("#sso a").textContent = `Sign in with ${options.sso}`;
   $("#linking").hidden = linking === null;
   $("#linking strong").textContent = linking;
+  // When single sign-on is enough, a key is the exception.
+  const optional = options.keyless && linking === null;
+  $("#key-form").hidden = optional;
+  $("#use-key").hidden = !optional;
   $("#key-form .button").textContent = linking === null ? "Sign in" : "Link key";
 }
 $("#key-form").addEventListener("submit", async (event) => {
@@ -47,6 +53,11 @@ $("#key-form").addEventListener("submit", async (event) => {
     error.textContent = problem.message;
   }
   button.disabled = false;
+});
+$("#use-key").addEventListener("click", () => {
+  $("#use-key").hidden = true;
+  $("#key-form").hidden = false;
+  $("#key").focus();
 });
 $("#cancel-linking").addEventListener("click", async () => {
   await api("DELETE", "/api/linking");
@@ -132,7 +143,12 @@ async function loadYear() {
       if (mine !== version) return;
     } while (data.state === "loading");
   } catch (problem) {
-    if (mine === version) note(problem.message);
+    if (mine === version) {
+      const again = el("button", { type: "button", className: "button", textContent: "Try again" });
+      again.addEventListener("click", loadYear);
+      note("");
+      $("#preview-note").append(problem.message, again);
+    }
     return;
   }
   const saved = JSON.parse(localStorage.getItem(memory()) ?? "{}");
@@ -210,8 +226,22 @@ $("#upload").addEventListener("change", async ({ target }) => {
 });
 
 // --- Saved keys ---
+$("#own-key").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = $("#own-key .button"), error = $("#own-key .error");
+  button.disabled = true;
+  error.textContent = "";
+  try {
+    await api("PUT", "/api/session/key", { key: $("#own-key-value").value });
+    location.reload();
+  } catch (problem) {
+    error.textContent = problem.message;
+  }
+  button.disabled = false;
+});
 function fillAccess() {
   $("#admin-link").hidden = !info.admin;
+  $("#own-key").hidden = !info.shared;
   $("#access").hidden = !info.runs && !info.sso;
   $("#runs-row").hidden = !info.runs;
   $("#in-runs").checked = info.runs?.joined ?? false;

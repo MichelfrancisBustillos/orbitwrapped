@@ -4,7 +4,7 @@ import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { after, before, test } from "node:test";
-import { fakeBookOrbit, outdated, revoked, sharing, YEAR } from "./fake-bookorbit.ts";
+import { fakeBookOrbit, outdated, revoked, sharing, views, YEAR } from "./fake-bookorbit.ts";
 import { fakeOidc, next } from "./fake-oidc.ts";
 
 const APP = "http://localhost:18080";
@@ -13,9 +13,9 @@ let app: ChildProcess;
 let output = "";
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
-async function startApp() {
+async function startApp(more: Record<string, string> = {}) {
   app = spawn("node", ["src/server.ts"], {
-    env: { ...process.env, PATH: `${dir}/bin:${process.env.PATH}`, PORT: "18080", PUBLIC_URL: APP, BOOKORBIT_URL: "http://localhost:13999", DATA_DIR: `${dir}/data`, ORBITWRAPPED_SECRET: "a-test-secret-that-is-long-enough-123", ADMINS: "alex", OIDC_ISSUER: "http://localhost:13998/app/", OIDC_CLIENT_ID: "orbitwrapped", OIDC_CLIENT_SECRET: "test-client-secret", OIDC_NAME: "Test SSO" },
+    env: { ...process.env, PATH: `${dir}/bin:${process.env.PATH}`, PORT: "18080", PUBLIC_URL: APP, BOOKORBIT_URL: "http://localhost:13999", DATA_DIR: `${dir}/data`, ORBITWRAPPED_SECRET: "a-test-secret-that-is-long-enough-123", ADMINS: "alex", OIDC_ISSUER: "http://localhost:13998/app/", OIDC_CLIENT_ID: "orbitwrapped", OIDC_CLIENT_SECRET: "test-client-secret", OIDC_NAME: "Test SSO", ...more },
   });
   for (const stream of [app.stdout!, app.stderr!]) stream.setEncoding("utf8").on("data", (text: string) => (output += text));
   for (let i = 0; i < 100; i++) {
@@ -315,7 +315,7 @@ test("links a key once, then signs in with single sign-on alone", async () => {
   const first = await sso();
   assert.equal(first.page, "/");
   assert.equal((await call("GET", "/api/overview", first.cookie())).status, 401);
-  assert.deepEqual((await call("GET", "/api/options", first.cookie())).body, { canRemember: true, sso: "Test SSO", servers: null, linking: "Alex at SSO" });
+  assert.deepEqual((await call("GET", "/api/options", first.cookie())).body, { canRemember: true, sso: "Test SSO", servers: null, keyless: false, linking: "Alex at SSO" });
   // Signing in without asking to link must not link.
   assert.equal((await call("POST", "/api/session", first.cookie(), { key: "bo-key" })).status, 200);
   assert.equal((await call("POST", "/api/session", "", { key: "bo-key", link: true })).status, 409);
@@ -356,10 +356,84 @@ test("refuses forged and replayed single sign-ons", async () => {
   assert.equal((await sso()).page, "/");
 });
 
+test("lets people make a video from what they share, without a key", async () => {
+  await stopApp();
+  await startApp({ BOOKORBIT_ADMIN_KEY: "admin-key", GPU: "true" });
+  assert.match(output, /graphics card can't be used/);
+  assert.equal((await call("GET", "/api/options")).body.keyless, true);
+  next.subject = "person-7";
+
+  // Nobody by that name, part of someone's name, and one that only differs in capitals.
+  for (const name of ["zed", "b", "Bo", undefined]) {
+    next.claims = { preferred_username: name };
+    const stranger = await sso();
+    assert.equal(stranger.page, "/?sso=unknown");
+    assert.equal((await call("GET", "/api/overview", stranger.cookie())).status, 401);
+  }
+
+  next.claims = { preferred_username: "bo" };
+  const bo = (await sso()).cookie();
+  const { body: info } = await call("GET", "/api/overview", bo);
+  assert.deepEqual([info.user.username, info.shared, info.admin, info.runs], ["bo", true, false, null]);
+  assert.equal((await call("PUT", "/api/runs", bo, { joined: true })).status, 404);
+  const year = info.years[0];
+  const path = `/api/years/${year}`;
+  const ready = () => until(async () => {
+    const reply = await call("GET", path, bo);
+    return reply.status !== 202 && reply;
+  });
+
+  const level = sharing[2]!;
+  for (const less of ["private", "summary"]) {
+    sharing[2] = less;
+    await call("POST", `${path}/refresh`, bo);
+    const refused = await ready();
+    assert.deepEqual([refused.status, /Share detailed insights/.test(refused.body.error)], [409, true], less);
+  }
+  sharing[2] = level;
+  await call("POST", `${path}/refresh`, bo);
+  const { body } = await ready();
+  assert.deepEqual([body.empty, body.types, body.books.map((b: any) => b.author)], [false, [], ["Ines Corvane", "Tobias Wrenfield"]]);
+  assert.ok(views.length > 0 && views.every((id) => id === 2));
+
+  const preview = await call("POST", "/api/previews", bo, { ...choices, year, hiddenBooks: [1] });
+  assert.equal(preview.status, 201);
+  const script = (await call("GET", `/preview/${preview.body.id}/assets/year.js`, bo)).body;
+  const shown = JSON.parse(script.slice("window.YEAR = ".length).replace(/;\s*$/, ""));
+  assert.deepEqual([shown.pages, shown.goal, shown.topRated, shown.quote, shown.busiestHour], [0, null, null, null, null]);
+  assert.deepEqual([shown.topBooks.length, shown.topAuthors.map((a: any) => a.name)], [1, ["Tobias Wrenfield"]]);
+  assert.doesNotMatch(script, /Salt Meridian/);
+  assert.equal((await call("POST", "/api/videos", bo, { project: preview.body.id })).status, 201);
+  await videoWith(bo, "done");
+
+  // Someone else's key doesn't fit. Their own gives them everything, and from then on without asking.
+  assert.equal((await call("PUT", "/api/session/key", bo, { key: "cy-key" })).status, 400);
+  const added = await call("PUT", "/api/session/key", bo, { key: "bo-key" });
+  assert.equal(added.status, 200);
+  const own = added.headers.get("set-cookie")!.split(";")[0]!;
+  assert.equal((await call("GET", "/api/overview", bo)).status, 401);
+  assert.equal((await call("PUT", "/api/session/key", own, { key: "bo-key" })).status, 404);
+  for (const cookie of [own, (await sso()).cookie()]) assert.deepEqual([(await call("GET", "/api/overview", cookie)).body.shared, (await loadYear(cookie)).types.length > 1], [false, true]);
+
+  // A refused admin key is the site's problem, so nobody is signed out for it.
+  next.subject = "person-8";
+  next.claims = { preferred_username: "bo" };
+  const again = (await sso()).cookie();
+  revoked.add("admin-key");
+  await call("POST", `${path}/refresh`, again);
+  const broken = await until(async () => {
+    const reply = await call("GET", path, again);
+    return reply.status !== 202 && reply;
+  });
+  assert.deepEqual([broken.status, (await call("GET", "/api/overview", again)).status, (await sso()).page], [502, 200, "/?sso=failed"]);
+  revoked.clear();
+  next.claims = {};
+});
+
 test("never writes keys to its files or its log", () => {
   for (const f of readdirSync(`${dir}/data`, { recursive: true }) as string[]) {
     const path = `${dir}/data/${f}`;
-    if (statSync(path).isFile()) assert.doesNotMatch(readFileSync(path, "latin1"), /(alex|bo|cy)-key|test-client-secret/, path);
+    if (statSync(path).isFile()) assert.doesNotMatch(readFileSync(path, "latin1"), /(alex|bo|cy|admin)-key|test-client-secret/, path);
   }
-  assert.doesNotMatch(output, /(alex|bo|cy)-key|test-client-secret/);
+  assert.doesNotMatch(output, /(alex|bo|cy|admin)-key|test-client-secret/);
 });

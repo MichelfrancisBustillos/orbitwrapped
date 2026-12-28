@@ -16,11 +16,13 @@
 
 <main id="sign-in" hidden>
   <h1>Your reading year, as a video</h1>
+  <p class="error" id="sign-in-message" role="alert"></p>
   <p id="sso" hidden><a class="button" href="/auth/sso"></a></p>
   <div id="linking" hidden>
     <p>You're signed in as <strong></strong>. Paste your BookOrbit key once to link it. It is saved on this server, encrypted, so next time you only need to sign in.</p>
     <button type="button" class="quiet" id="cancel-linking">Use a different account</button>
   </div>
+  <button type="button" class="quiet" id="use-key" hidden>Use an API key instead</button>
   <form id="key-form">
     <div id="server-row" hidden>
       <label for="server">BookOrbit address</label>
@@ -76,6 +78,16 @@
         <div id="books"></div>
       </details>
       <button type="button" class="quiet" id="refresh">Reload my reading from BookOrbit</button>
+    </form>
+
+    <form id="own-key" hidden>
+      <h2>Get the full video</h2>
+      <p class="hint">This video uses what you share with BookOrbit's admins. Your own key adds pages, your highest rated book, a highlight, your goal, the time of day you read, and earlier years.</p>
+      <label for="own-key-value">BookOrbit API key</label>
+      <input id="own-key-value" type="password" autocomplete="off" spellcheck="false" required aria-describedby="own-key-help">
+      <p id="own-key-help" class="hint">In BookOrbit, open Settings, You, API keys. Create a key with Read access and no permissions. It is saved on this server, encrypted.</p>
+      <button class="button">Add key</button>
+      <p class="error" role="alert"></p>
     </form>
 
     <section id="access" hidden>

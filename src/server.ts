@@ -4,12 +4,15 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { readAddress } from "./address.ts";
-import { BookOrbitError } from "./bookorbit.ts";
+import { BookOrbit, BookOrbitError } from "./bookorbit.ts";
 import { cleanUp } from "./cleanup.ts";
+import { composeInsights } from "./compose-insights.ts";
 import { composeYear } from "./compose-year.ts";
 import { config, DAY_MS, KEEP_DAYS } from "./config.ts";
 import { coverFolder } from "./covers.ts";
+import { gpuProblem } from "./gpu.ts";
 import { cookie, HttpError, inside, readJson, sendFile, sendJson } from "./http.ts";
+import { InsightsReader, sharedYears, type Insights } from "./insights.ts";
 import { KeyBox } from "./key-box.ts";
 import { Limits, visitor } from "./limits.ts";
 import { Links, refusedKey } from "./links.ts";
@@ -21,11 +24,12 @@ import { Runs } from "./runs.ts";
 import { Sessions, type Session } from "./sessions.ts";
 import { integer as wholeNumber, listOf, object } from "./shape.ts";
 import { sharePage } from "./share-page.ts";
-import { Sso } from "./sso.ts";
+import { Sso, type Identity } from "./sso.ts";
 import { Store, type Job } from "./store.ts";
-import { isEmpty, tally } from "./tally.ts";
+import { isEmpty, tally, type LeftOut } from "./tally.ts";
 import { DEFAULT_TRACK, TRACKS } from "./tracks.ts";
 import { buildVideo, listScenes, THEMES } from "./video.ts";
+import type { Year } from "./year.ts";
 
 const COOKIE = "orbitwrapped";
 /** Ties a single sign-on to the browser that started it. */
@@ -63,8 +67,11 @@ const sessions = new Sessions(store, { home: config.bookorbitUrl, guests: config
 const limits = new Limits();
 const links = box && new Links(store, config.bookorbitUrl, box);
 const sso = config.sso && new Sso(config.sso, config.publicUrl);
-const readings = new Readings(folders.users);
-const renderer = new Renderer(store, (id) => `${folders.projects}/${id}`, folders.video, `${config.dataDir}/rendering`);
+const insights = config.adminKey ? new InsightsReader(new BookOrbit(config.bookorbitUrl, config.adminKey, false)) : null;
+const readings = new Readings(folders.users, insights);
+const noGpu = config.gpu ? await gpuProblem() : null;
+if (noGpu) console.error(`GPU is true, but the graphics card can't be used, so videos are created without it: ${noGpu}`);
+const renderer = new Renderer(store, (id) => `${folders.projects}/${id}`, folders.video, `${config.dataDir}/rendering`, config.gpu && !noGpu);
 const runs = links && new Runs(store, links, renderer, folders.projects, `${config.dataDir}/preparing`);
 /** People who proved who they are but have no working key saved yet. */
 const linking = new Map<string, { subject: string; name: string; expiresAt: number }>();
@@ -124,6 +131,8 @@ function options({ req, res }: Context) {
   sendJson(res, 200, {
     canRemember: box !== null,
     sso: sso?.name ?? null,
+    // Whether single sign-on is enough, without a key.
+    keyless: insights !== null,
     linking: findLinking(req)?.name ?? null,
     // Null when only this app's own server can be used.
     servers: config.guests && { home: config.bookorbitUrl, needsCode: config.guests.code !== null },
@@ -147,7 +156,7 @@ async function finishSso({ req, res, url }: Context) {
   if (!sso || !links) throw new HttpError(404, "Not found.");
   const state = cookie(req, STATE_COOKIE);
   setCookie(res, STATE_COOKIE, "", 0, "Lax");
-  let who: { subject: string; name: string };
+  let who: Identity;
   try {
     who = await sso.finish(url.searchParams, state);
   } catch (error) {
@@ -167,11 +176,21 @@ async function finishSso({ req, res, url }: Context) {
       return redirect(res, "/?sso=failed");
     }
   }
+  try {
+    const person = insights && who.username ? await insights.find(who.username) : null;
+    if (person) {
+      setCookie(res, COOKIE, sessions.signInShared(person, who.subject, insights!.api), null);
+      return redirect(res, "/");
+    }
+  } catch (error) {
+    console.error("Single sign-on could not look up the account in BookOrbit:", error);
+    return redirect(res, "/?sso=failed");
+  }
   for (const [id, { expiresAt }] of linking) if (expiresAt < Date.now()) linking.delete(id);
   const id = randomBytes(32).toString("base64url");
-  linking.set(id, { ...who, name: who.name || sso.name, expiresAt: Date.now() + SSO_SECONDS * 1000 });
+  linking.set(id, { subject: who.subject, name: who.name || sso.name, expiresAt: Date.now() + SSO_SECONDS * 1000 });
   setCookie(res, LINK_COOKIE, id, SSO_SECONDS);
-  redirect(res, key ? "/?sso=renew" : "/");
+  redirect(res, key ? "/?sso=renew" : insights ? "/?sso=unknown" : "/");
 }
 
 function cancelLinking({ req, res }: Context) {
@@ -196,24 +215,10 @@ function chooseServer(body: Record<string, unknown>, who: string): string {
   return server;
 }
 
-async function signIn({ req, res }: Context) {
-  const who = visitor(req);
-  if (limits.reached(`failed ${who}`, MAX_FAILED_SIGN_INS, 60_000)) throw new HttpError(429, "Too many failed sign-ins. Wait a minute and try again.");
-  const body = await readJson(req);
-  const key = readKey(body.key);
-  // The page says when it asked for a key to link, so signing in normally never links anything.
-  const link = body.link === true ? findLinking(req) : null;
-  if (body.link === true && !link) throw new HttpError(409, "That took too long. Reload the page and sign in again.");
-  // Single sign-on is only for this app's own server.
-  const server = link ? config.bookorbitUrl : chooseServer(body, who);
+/** Starts a session with a key. Wrong keys are counted, so nobody can keep guessing. */
+async function openSession(who: string, server: string, key: string, remember: boolean) {
   try {
-    const { user, token, maxAge } = await sessions.signIn(server, key, body.remember === true && !link);
-    if (link) {
-      links!.linkSubject(user, key, link.subject);
-      linking.delete(cookie(req, LINK_COOKIE)!);
-      setCookie(res, LINK_COOKIE, "", 0);
-    } else links?.renew(user, key);
-    setCookie(res, COOKIE, token, maxAge);
+    return await sessions.signIn(server, key, remember);
   } catch (error) {
     if (!(error instanceof BookOrbitError)) throw error;
     limits.count(`failed ${who}`);
@@ -222,6 +227,45 @@ async function signIn({ req, res }: Context) {
     if (!refusedKey(error)) throw error;
     throw new HttpError(400, "BookOrbit didn't accept that key. Check that it is complete and hasn't been revoked.");
   }
+}
+function checkFailures(who: string) {
+  if (limits.reached(`failed ${who}`, MAX_FAILED_SIGN_INS, 60_000)) throw new HttpError(429, "Too many failed sign-ins. Wait a minute and try again.");
+}
+
+async function signIn({ req, res }: Context) {
+  const who = visitor(req);
+  checkFailures(who);
+  const body = await readJson(req);
+  const key = readKey(body.key);
+  // The page says when it asked for a key to link, so signing in normally never links anything.
+  const link = body.link === true ? findLinking(req) : null;
+  if (body.link === true && !link) throw new HttpError(409, "That took too long. Reload the page and sign in again.");
+  // Single sign-on is only for this app's own server.
+  const server = link ? config.bookorbitUrl : chooseServer(body, who);
+  const { user, token, maxAge } = await openSession(who, server, key, body.remember === true && !link);
+  if (link) {
+    links!.linkSubject(user, key, link.subject);
+    linking.delete(cookie(req, LINK_COOKIE)!);
+    setCookie(res, LINK_COOKIE, "", 0);
+  } else links?.renew(user, key);
+  setCookie(res, COOKIE, token, maxAge);
+  sendJson(res, 200, {});
+}
+
+/** Lets someone who signed in without a key add their own, for everything that isn't shared. */
+async function addOwnKey({ req, res, session }: SignedIn) {
+  if (!session.shared || !links) throw new HttpError(404, "Not found.");
+  const who = visitor(req);
+  checkFailures(who);
+  const key = readKey((await readJson(req)).key);
+  const { user, token } = await openSession(who, config.bookorbitUrl, key, false);
+  if (user.id !== session.user.id) {
+    sessions.signOut(token);
+    throw new HttpError(400, "That key belongs to someone else's BookOrbit account.");
+  }
+  links.linkSubject(user, key, session.shared.subject);
+  sessions.signOut(cookie(req, COOKIE)!);
+  setCookie(res, COOKIE, token, null);
   sendJson(res, 200, {});
 }
 
@@ -235,15 +279,21 @@ function signOut({ req, res }: Context) {
 const describeThemes = () => THEMES.map((theme) => ({ ...theme, scenes: listScenes(theme.id).map(({ id, title }) => ({ id, title })) }));
 const describeTracks = () => TRACKS.map(({ file, title, artist }) => ({ file, title, artist }));
 
+async function readableYears(session: Session): Promise<number[]> {
+  if (session.shared) return sharedYears();
+  const { years } = await session.api.get("/reading-history/summary", object({ years: listOf(object({ year: wholeNumber }), 500) }));
+  return [...new Set([new Date().getFullYear(), ...years.map((y) => y.year)])].sort((a, b) => b - a);
+}
+
 /** Everything the page needs to draw its settings. */
 async function overview({ res, session }: SignedIn) {
-  const { years } = await session.api.get("/reading-history/summary", object({ years: listOf(object({ year: wholeNumber }), 500) }));
-  const thisYear = new Date().getFullYear();
   const link = store.link(session.user.id);
   sendJson(res, 200, {
     user: session.user,
     server: session.guest ? new URL(session.server).host : null,
-    years: [...new Set([thisYear, ...years.map((y) => y.year)])].sort((a, b) => b - a),
+    years: await readableYears(session),
+    // Whether this is only what they share with BookOrbit's admins.
+    shared: session.shared !== null,
     themes: describeThemes(),
     tracks: describeTracks(),
     defaultTrack: DEFAULT_TRACK,
@@ -251,7 +301,7 @@ async function overview({ res, session }: SignedIn) {
     keepDays: KEEP_DAYS,
     admin: isAdmin(session),
     // Null when there are no admins to run anything.
-    runs: config.admins.length && !session.guest ? { joined: link?.in_runs === 1, addedByAdmin: link?.origin === "admin" } : null,
+    runs: config.admins.length && !session.guest && !session.shared ? { joined: link?.in_runs === 1, addedByAdmin: link?.origin === "admin" } : null,
     sso: link?.subject && sso ? sso.name : null,
   });
 }
@@ -262,6 +312,9 @@ function offered(reading: Reading) {
   return { types: TYPES.filter((t) => found.has(t)), libraries: reading.libraries };
 }
 
+const NOTHING: LeftOut = { types: [], libraries: [] };
+const hasNothing = (insights: Insights) => insights.booksFinished <= 0 && insights.seconds === 0;
+
 function readYear({ res, session, params }: SignedIn) {
   const year = checkYear(Number(params[0]));
   const result = readings.get(session, year);
@@ -269,18 +322,30 @@ function readYear({ res, session, params }: SignedIn) {
   if (result.state === "failed") throw result.error;
   const { reading } = result;
   const saved = store.choices(session.user.id);
-  const everything = tally(reading, { types: [], libraries: [] });
+  const chosen = { state: "ready", name: saved?.name ?? reading.name, hiddenBooks: saved?.hiddenBooks ?? [], hiddenScenes: saved?.hiddenScenes ?? [] };
+  if ("shared" in reading) {
+    // Totals come ready-made, so nothing can be left out of them.
+    const books = reading.books.map((b) => ({ id: b.id, title: b.title, author: b.authors[0] ?? "", seconds: b.seconds, finished: b.finished }));
+    return sendJson(res, 200, { ...chosen, leftOut: NOTHING, types: [], libraries: [], empty: hasNothing(reading), books });
+  }
+  const everything = tally(reading, NOTHING);
   const finished = new Set(reading.reads.map((r) => r.bookId));
   const books = new Map(everything.books.map((b) => [b.id, { id: b.id, title: b.title, author: b.authors[0] ?? "", seconds: b.seconds, finished: finished.has(b.id) }]));
   for (const r of reading.reads) if (r.bookId !== null && !books.has(r.bookId)) books.set(r.bookId, { id: r.bookId, title: r.title, author: r.authors[0] ?? "", seconds: r.seconds, finished: true });
   const { types, libraries } = offered(reading);
-  sendJson(res, 200, { state: "ready", name: saved?.name ?? reading.name, hiddenBooks: saved?.hiddenBooks ?? [], hiddenScenes: saved?.hiddenScenes ?? [], leftOut: saved?.leftOut ?? { types: [], libraries: [] }, types, libraries, empty: isEmpty(everything), books: [...books.values()] });
+  sendJson(res, 200, { ...chosen, leftOut: saved?.leftOut ?? NOTHING, types, libraries, empty: isEmpty(everything), books: [...books.values()] });
 }
 
 function refreshYear({ res, session, params }: SignedIn) {
   readings.refresh(session, checkYear(Number(params[0])));
   sendJson(res, 202, {});
 }
+
+/** What someone left out now, and before in years that have other types and libraries. */
+const keepLeftOut = (offer: ReturnType<typeof offered>, now: LeftOut, before: LeftOut = NOTHING): LeftOut => ({
+  types: [...now.types, ...before.types.filter((t) => !offer.types.includes(t))],
+  libraries: [...now.libraries, ...before.libraries.filter((id) => !offer.libraries.some((l) => l.id === id))],
+});
 
 /** Each preview is a folder of its own, so only the latest few stay. */
 function dropOldPreviews(userId: number) {
@@ -316,20 +381,26 @@ async function createPreview(context: SignedIn) {
 
   const result = readings.get(session, year);
   if (result.state !== "ready") throw new HttpError(409, "Your reading is still loading. Try again in a moment.");
+  const { reading } = result;
+  const covers = readings.coversDir(session, year);
+  const cover = coverFolder(api, covers);
   // What other years have stays hidden or left out, since this page only listed this year's.
-  const listed = new Set([...result.reading.books.map((b) => b.id), ...result.reading.reads.map((r) => r.bookId)]);
+  const listed = new Set([...reading.books.map((b) => b.id), ...("shared" in reading ? [] : reading.reads.map((r) => r.bookId))]);
   const saved = store.choices(user.id);
   const elsewhere = (saved?.hiddenBooks ?? []).filter((id) => !listed.has(id));
-  const offer = offered(result.reading);
-  const leftOut = {
-    types: [...types, ...(saved?.leftOut.types ?? []).filter((t) => !offer.types.includes(t))],
-    libraries: [...libraries, ...(saved?.leftOut.libraries ?? []).filter((id) => !offer.libraries.some((l) => l.id === id))],
-  };
-  const totals = tally(result.reading, leftOut);
-  if (isEmpty(totals)) throw new HttpError(400, "Nothing is left to show. Leave out less.");
-  store.setChoices(user.id, { name, hiddenBooks: [...new Set([...elsewhere, ...hiddenBooks])], hiddenScenes, leftOut });
-  const covers = readings.coversDir(user.id, year);
-  const data = await composeYear(year, totals, { name, hiddenBooks }, coverFolder(api, covers));
+  const allHidden = [...new Set([...elsewhere, ...hiddenBooks])];
+  let data: Year;
+  if ("shared" in reading) {
+    if (hasNothing(reading)) throw new HttpError(400, `BookOrbit has no reading from ${year}.`);
+    store.setChoices(user.id, { name, hiddenBooks: allHidden, hiddenScenes, leftOut: saved?.leftOut ?? NOTHING });
+    data = await composeInsights(reading, { name, hiddenBooks }, cover);
+  } else {
+    const leftOut = keepLeftOut(offered(reading), { types, libraries }, saved?.leftOut);
+    const totals = tally(reading, leftOut);
+    if (isEmpty(totals)) throw new HttpError(400, "Nothing is left to show. Leave out less.");
+    store.setChoices(user.id, { name, hiddenBooks: allHidden, hiddenScenes, leftOut });
+    data = await composeYear(year, totals, { name, hiddenBooks }, cover);
+  }
   const id = randomUUID();
   const dir = `${folders.projects}/${id}`;
   try {
@@ -447,7 +518,7 @@ function unshareVideo(context: SignedIn) {
 }
 
 function setInRuns({ session }: SignedIn, joined: boolean) {
-  if (!links || !config.admins.length || session.guest) throw new HttpError(404, "This server has no admin runs.");
+  if (!links || !config.admins.length || session.guest || session.shared) throw new HttpError(404, "This server has no admin runs.");
   links.setInRuns(session.user, session.apiKey, joined);
 }
 async function changeRuns(context: SignedIn) {
@@ -535,7 +606,8 @@ const signedIn = (handler: (context: SignedIn) => unknown) => async (context: Co
   try {
     await handler({ ...context, session });
   } catch (error) {
-    if (!(error instanceof BookOrbitError) || error.status !== 401) throw error;
+    // Without a key of their own, it's the site's key that was refused.
+    if (!(error instanceof BookOrbitError) || error.status !== 401 || session.shared) throw error;
     sessions.signOut(token);
     throw new HttpError(401, "BookOrbit no longer accepts your API key. Sign in with a new one.");
   }
@@ -571,6 +643,7 @@ const routes: [method: string, path: RegExp, handler: (context: Context) => unkn
     ["POST", "/api/admin/runs", adminOnly(startRun)],
     ["POST", "/api/session", signIn],
     ["DELETE", "/api/session", signOut],
+    ["PUT", "/api/session/key", signedIn(addOwnKey)],
     ["GET", "/api/overview", signedIn(overview)],
     ["GET", "/api/years/(\\d{4})", signedIn(readYear)],
     ["POST", "/api/years/(\\d{4})/refresh", signedIn(refreshYear)],
@@ -625,6 +698,7 @@ tidy();
 setInterval(tidy, HOUR_MS);
 renderer.start();
 void runs?.next();
+void insights?.check();
 server.listen(config.port, () => console.log(`OrbitWrapped is ready at ${config.publicUrl}, reading from ${config.bookorbitUrl}${config.guests ? " and servers people bring" : ""}`));
 
 for (const signal of ["SIGTERM", "SIGINT"] as const) {

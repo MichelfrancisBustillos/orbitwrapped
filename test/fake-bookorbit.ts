@@ -1,5 +1,5 @@
 // A stand-in for BookOrbit with one invented reading year, for tests and for trying the app without a real server.
-// Run: node test/fake-bookorbit.ts [port]   Keys: "alex-key", "bo-key" and "cy-key".
+// Run: node test/fake-bookorbit.ts [port]   Keys: "alex-key", "bo-key", "cy-key", and "admin-key" for what people share.
 import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 
@@ -7,7 +7,11 @@ const USERS: Record<string, { id: number; name: string; username: string }> = {
   "alex-key": { id: 1, name: "Alex Example", username: "alex" },
   "bo-key": { id: 2, name: "Bo", username: "bo" },
   "cy-key": { id: 3, name: "Cy", username: "cy" },
+  "admin-key": { id: 9, name: "Ada", username: "ada" },
 };
+/** What the clock says for shared insights, and how often each person's were opened. Tests use both. */
+export const clock = { now: () => Date.now() };
+export const views: number[] = [];
 /** What each person shares with BookOrbit's admins, and keys that were revoked. Tests change both. */
 export const sharing: Record<number, string> = { 1: "private", 2: "detailed", 3: "private" };
 export const revoked = new Set<string>();
@@ -46,10 +50,22 @@ for (let d = 0; d < 365; d++) {
 }
 const total = days.reduce((sum, d) => sum + d.readingSeconds + d.listeningSeconds, 0);
 
+/** What someone shares: an hour a day for the last 800 days. Book 1 is read on two days of three, book 2 is listened to, and every tenth day a book is finished. */
+function shared(what: string, days: number) {
+  const today = Math.floor(clock.now() / 86_400_000);
+  const all = Array.from({ length: Math.min(days, 800) }, (_, i) => today - i);
+  const time = (listened: boolean) => all.filter((d) => (d % 3 === 0) === listened).length * 3600;
+  const rank = (one: string, two: string) => [{ name: one, readingSeconds: time(false) }, { name: two, readingSeconds: time(true) }].filter((r) => r.readingSeconds > 0);
+  if (what === "summary") return { booksCompleted: all.filter((d) => d % 10 === 0).length, formatDistribution: rank("EPUB", "M4B"), trend: all.map((d) => ({ day: new Date(d * 86_400_000).toISOString().slice(0, 10), readingSeconds: 3600 })).reverse() };
+  const books = [{ bookId: 1, title: BOOKS[0]!.title, readingSeconds: time(false), status: "read" }, { bookId: 2, title: BOOKS[1]!.title, readingSeconds: time(true), status: "reading" }];
+  return { topBooks: books, recentBooks: books, topAuthors: rank("Ines Corvane", "Tobias Wrenfield"), topGenres: rank("Fantasy", "Mystery"), topNarrators: rank("Odile Farrant", "Nobody").slice(0, 1) };
+}
+
 function answer(path: string, query: URLSearchParams, user: { id: number }): unknown {
   const year = Number(query.get("year") ?? query.get("period"));
   const has = year === YEAR;
   if (path === "/auth/me") return user;
+  if (path === "/account-activity" && user.id === 9) return { items: Object.values(USERS).filter((u) => u.username.includes(query.get("search")!.toLowerCase())).map((u) => ({ ...u, active: true })) };
   if (path === "/reading-insights-sharing/me") return { sharingLevel: sharing[user.id] };
   if (path === "/reading-history/summary") return { years: [{ year: YEAR, reads: 12 }], books: has ? 12 : year === YEAR - 1 ? 9 : 0, pages: has ? 4200 : 0, seconds: has ? total : 0, goal: has ? { target: 10, reached: 12 } : null };
   if (path === "/reading-history") {
@@ -88,6 +104,20 @@ export function handle(req: IncomingMessage, res: ServerResponse) {
   const path = url.pathname.replace("/api/v1", "");
   const cover = /^\/books\/(\d+)\/cover$/.exec(path);
   if (cover) return res.writeHead(200).end(readFileSync(`data/sample/covers/b${cover[1]!.padStart(2, "0")}.jpg`));
+  const insights = /^\/shared-reading-insights\/(\d+)\/(view-sessions|summary|detailed)$/.exec(path);
+  if (insights && user.id === 9) {
+    const [, id, what] = insights;
+    const level = sharing[Number(id)]!;
+    const refuse = (errorCode: string) => res.writeHead(403).end(JSON.stringify({ errorCode }));
+    if (level === "private") return refuse("READING_INSIGHTS_PRIVATE");
+    if (what === "view-sessions") {
+      if (req.method !== "POST") return res.writeHead(404).end("{}");
+      views.push(Number(id));
+      return res.writeHead(201).end(JSON.stringify({ viewSessionId: `view-${id}`, sharingLevel: level }));
+    }
+    if (req.headers["x-reading-insights-view-session"] !== `view-${id}`) return refuse("READING_INSIGHTS_VIEW_SESSION_INVALID");
+    return res.writeHead(200).end(JSON.stringify(shared(what!, Number(url.searchParams.get("days")))));
+  }
   const body = req.method === "GET" ? answer(path, url.searchParams, user) : undefined;
   res.writeHead(body ? 200 : 404).end(JSON.stringify(body ?? {}));
 }

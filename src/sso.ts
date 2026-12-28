@@ -6,6 +6,8 @@ const TIMEOUT_MS = 15_000;
 const CLOCK_SKEW = 60;
 
 export type SsoSettings = { issuer: string; clientId: string; clientSecret: string; name: string };
+/** `username` can change, or be missing. */
+export type Identity = { subject: string; name: string; username: string | null };
 type Provider = { issuer: string; authorization_endpoint: string; token_endpoint: string; jwks_uri: string; token_endpoint_auth_methods_supported?: string[] };
 type Claims = { iss?: string; sub?: string; aud?: string | string[]; azp?: string; exp?: number; nonce?: string; name?: string; preferred_username?: string };
 
@@ -52,7 +54,7 @@ export class Sso {
   }
 
   /** Who came back. `subject` never changes for an account, unlike its name or email address. */
-  async finish(query: URLSearchParams, browserState: string | null): Promise<{ subject: string; name: string }> {
+  async finish(query: URLSearchParams, browserState: string | null): Promise<Identity> {
     const state = query.get("state") ?? "";
     const waiting = this.#waiting.get(state);
     if (!browserState || !waiting || browserState.length !== state.length || !timingSafeEqual(Buffer.from(browserState), Buffer.from(state))) throw new Error("the sign-in was started in another browser or took too long");
@@ -80,7 +82,7 @@ export class Sso {
     if (!claims.exp || claims.exp + CLOCK_SKEW < Date.now() / 1000) throw new Error("the ID token has expired");
     if (claims.nonce !== waiting.nonce) throw new Error("the ID token belongs to another sign-in");
     if (!claims.sub) throw new Error("the ID token names nobody");
-    return { subject: `${claims.iss}|${claims.sub}`, name: claims.name || claims.preferred_username || "" };
+    return { subject: `${claims.iss}|${claims.sub}`, name: claims.name || claims.preferred_username || "", username: claims.preferred_username || null };
   }
 }
 

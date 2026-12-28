@@ -14,6 +14,7 @@ export type Year = {
   /** Finished books' covers, for the orbits. */
   covers: string[];
   topBooks: (CoverBook & { seconds: number })[];
+  /** `books` is 0 when it isn't known. */
   topAuthors: (Ranked & { books: number; covers: string[] })[];
   topGenres: Ranked[];
   /** Minutes per calendar day, January 1 first. */

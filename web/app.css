@@ -40,6 +40,8 @@ small { display: block; }
 #phone iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 #preview-note { position: absolute; inset: 0; z-index: 1; display: grid; place-content: center; margin: 0; padding: 32px; text-align: center; background: rgb(7 16 24 / .78); }
 #preview-note:empty { display: none; }
+#own-key { padding: 20px; border: 1px solid var(--line); border-radius: 14px; }
+#own-key .button { margin-top: 4px; }
 #settings { display: grid; gap: 28px; }
 .pair { display: grid; grid-template-columns: 130px 1fr; gap: 16px; }
 fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
