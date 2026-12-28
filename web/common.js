@@ -22,6 +22,47 @@ const day = (time) => new Date(time).toLocaleDateString(undefined, { month: "lon
 const trackOption = (t) => el("option", { value: t.file, textContent: t.artist ? `${t.title}, by ${t.artist}` : t.title });
 const isActive = (video) => !["done", "failed"].includes(video.status);
 
+/** Whether this browser can hand a video to other apps. Only on https and localhost, and not in Firefox. */
+const canShareVideo = Boolean(navigator.canShare?.({ files: [new File([""], "video.mp4", { type: "video/mp4" })] }));
+
+/** Share buttons by video, so that redrawing the list doesn't lose a video that is already loaded. */
+const shareControls = new Map();
+
+/** Browsers only open the share sheet right after a tap, and loading takes longer. So one tap loads the video and the next opens the sheet. */
+function shareControl(video, path) {
+  if (shareControls.has(video.id)) return shareControls.get(video.id);
+  const button = el("button", { className: "quiet", textContent: "Share" });
+  const note = el("small", { role: "status" });
+  let file = null;
+  const load = async () => {
+    button.disabled = true;
+    button.textContent = "Getting it ready…";
+    note.textContent = "";
+    try {
+      const response = await fetch(`${path}/file`);
+      if (!response.ok) throw new Error(`The video answered ${response.status}`);
+      file = new File([await response.blob()], `orbitwrapped-${video.year}.mp4`, { type: "video/mp4" });
+      note.textContent = "Once you post it, OrbitWrapped can't take it back.";
+    } catch {
+      note.textContent = "The video couldn't be loaded. Try again.";
+    }
+    button.textContent = file ? "Choose an app" : "Share";
+    button.disabled = false;
+  };
+  const open = async () => {
+    try {
+      await navigator.share({ files: [file] });
+    } catch (problem) {
+      // Closing the share sheet is no problem.
+      if (problem.name !== "AbortError") note.textContent = "This browser couldn't share the video. Download it and post it from the app instead.";
+    }
+  };
+  button.addEventListener("click", () => (file ? open() : load()));
+  const control = { button, note };
+  shareControls.set(video.id, control);
+  return control;
+}
+
 /** One video with its progress and buttons. `reload` runs after a change. */
 function videoRow(video, reload) {
   const row = el("li"), path = `/api/videos/${video.id}`, error = el("p", { className: "error", role: "alert" });
@@ -50,14 +91,18 @@ function videoRow(video, reload) {
   } else if (video.visible === false) {
     row.append(text("Ready in their own list of videos."));
   } else {
+    // Admins see `visible`. Whether to post someone's reading is up to that person.
+    const sharing = canShareVideo && video.visible === undefined ? shareControl(video, path) : null;
     row.append(
       text(`${video.inRun && video.visible === undefined ? "Your admin created this for you. " : "Ready. "}Kept until ${day(video.deletedAt)}.`),
       el("div", { className: "row" },
+        ...(sharing ? [sharing.button] : []),
         el("a", { className: "quiet", href: `${path}/file?download`, textContent: "Download" }),
         el("a", { className: "quiet", href: `${path}/file`, target: "_blank", textContent: "Watch" }),
         video.share ? button("Turn off link", change("DELETE", "/share")) : button("Create share link", change("POST", "/share")),
         remove("Delete", video.share ? "Delete this video? Its share link stops working too." : "Delete this video?"),
       ),
+      ...(sharing ? [sharing.note] : []),
     );
     if (video.share) {
       const link = el("input", { value: video.share.url, readOnly: true, ariaLabel: "Share link" });
