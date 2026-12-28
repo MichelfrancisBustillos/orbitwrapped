@@ -36,7 +36,7 @@ const oidc = await fakeOidc(13998);
 before(async () => {
   mkdirSync(`${dir}/bin`);
   // While the file "hold" exists, a render keeps running.
-  writeFileSync(`${dir}/bin/hyperframes`, `#!/bin/sh\nenv > ${dir}/render-env\necho '@hf-progress {"code":"capture","pct":40}'\nfor last; do :; done\ntouch "$(dirname "$last")/scratch"\nwhile [ -f ${dir}/hold ]; do sleep 0.05; done\nprintf 0123456789 > "$last"\n`);
+  writeFileSync(`${dir}/bin/hyperframes`, `#!/bin/sh\n[ "$1" = beats ] && echo '{"beatTimes":[]}' && exit\nenv > ${dir}/render-env\necho '@hf-progress {"code":"capture","pct":40}'\nfor last; do :; done\ntouch "$(dirname "$last")/scratch"\nwhile [ -f ${dir}/hold ]; do sleep 0.05; done\nprintf 0123456789 > "$last"\n`);
   chmodSync(`${dir}/bin/hyperframes`, 0o755);
   await startApp();
 });

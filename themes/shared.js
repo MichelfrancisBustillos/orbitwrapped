@@ -112,6 +112,8 @@ async function buildVideo() {
   await Promise.all(THEME.fonts.map((font) => document.fonts.load(font)));
   const tl = gsap.timeline({ paused: true });
   const rise = (target, at, { y = 34, d = 0.6, stagger = 0 } = {}) => tl.fromTo(target, { y, opacity: 0 }, { y: 0, opacity: 1, duration: d, stagger, ease: "power3.out" }, at);
+  // A scene can last longer than its file says, so that the next one starts on a beat.
+  for (const s of scenes) s.seconds = Number(document.getElementById(s.id).dataset.duration);
   THEME.background(tl, Number(document.querySelector("#root").dataset.duration));
   scenes.forEach((s, i) => {
     const clip = document.getElementById(s.id), stage = clip.firstElementChild;

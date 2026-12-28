@@ -49,7 +49,7 @@ The books, authors and covers in these pictures are invented.
 - Shows books finished, pages, time spent, top books and authors, genres, reading days, a reading type, last year and goal, the highest rated book, a highlight and a summary. Scenes without enough data are left out.
 - Lets people leave out whole libraries or book types, such as comics and magazines, so they don't count at all.
 - Lets people hide scenes, and hide books so they are never named or shown.
-- Comes with free music and recommends a track for each theme. People can also upload their own, up to 25 MB.
+- Comes with free music and recommends a track for each theme. Scenes change on the beat of the music. People can also upload their own, up to 25 MB.
 - Takes more [themes and music](#add-themes-and-music). A theme is a single zip that you can share.
 - Shares the video straight from a phone or computer to other apps, through the device's own share sheet.
 - Creates share links that expire, with no account needed to watch.
@@ -251,7 +251,7 @@ The quickest start is a copy of a theme that works. In a copy of this repository
    cd neon && zip -r ../neon.zip .
    ```
 
-Each scene calls `scene({ id, title, seconds, show, build })`. `show(Y)` says whether the year has enough for it, and `build({ stage, tl, at, end, rise, Y })` adds elements to `stage` and movement to `tl`, a [GSAP](https://gsap.com/docs/v3/GSAP/Timeline/) timeline. `Y` is the year. `data/sample/year.json` shows everything in it. `themes/shared.js` has helpers for text, covers and numbers.
+Each scene calls `scene({ id, title, seconds, show, build })`. `seconds` is the shortest time that is enough to read it: with music, a scene can last up to a second longer so that the next one starts on a beat, so time movement to `end` instead of a fixed length. `show(Y)` says whether the year has enough for it, and `build({ stage, tl, at, end, rise, Y })` adds elements to `stage` and movement to `tl`, a [GSAP](https://gsap.com/docs/v3/GSAP/Timeline/) timeline. `Y` is the year. `data/sample/year.json` shows everything in it. `themes/shared.js` has helpers for text, covers and numbers.
 
 Keep in mind:
 

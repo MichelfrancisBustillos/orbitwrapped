@@ -3,7 +3,8 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { test } from "node:test";
-import { prepareMusic } from "../src/music.ts";
+import { findBeats, prepareMusic } from "../src/music.ts";
+import { endOnBeats } from "../src/video.ts";
 
 const dir = mkdtempSync(`${tmpdir()}/ow-music-`);
 const out = `${dir}/out.m4a`;
@@ -44,4 +45,21 @@ test("every theme recommends a bundled track, and every track is CC0", () => {
     assert.ok(tracks.some((t) => t.file === music), `${theme.name} recommends ${music}`);
   }
   for (const { file, license } of tracks) assert.ok(existsSync(`music/${file}`) && license === "CC0-1.0", file);
+});
+
+test("scenes wait for the next beat and never get shorter", () => {
+  assert.deepEqual(endOnBeats([5, 4, 6], [0.5, 4.9, 5.4, 9.2, 9.6, 20]), [5.4, 4.2, 6], "the last scene has nothing to wait for");
+  assert.deepEqual(endOnBeats([5, 4], [5, 9]), [5, 4], "already on a beat");
+  assert.deepEqual(endOnBeats([5, 4], [2, 6.5]), [5, 4], "the next beat is too far away");
+  assert.deepEqual(endOnBeats([5, 4.5], []), [5, 4.5], "music without a beat");
+});
+
+test("finds the beats of a track, also after it starts again", async () => {
+  // A click every half second, for 10 seconds.
+  const clicks = make("clicks.mp3", "aevalsrc='0.8*sin(2*PI*180*t)*exp(-30*mod(t,0.5))':d=10");
+  const beats = await findBeats(clicks, 30);
+  assert.ok(beats.length > 40 && beats.at(-1)! > 25, `${beats.length} beats until ${beats.at(-1)}`);
+  assert.deepEqual(await findBeats(make("hum.wav", "sine=f=440:d=12"), 20), []);
+  writeFileSync(`${dir}/words.mp3`, "not music");
+  await assert.rejects(() => findBeats(`${dir}/words.mp3`, 20), /must be an MP3/);
 });

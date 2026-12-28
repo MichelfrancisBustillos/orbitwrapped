@@ -1,7 +1,8 @@
 // Plays a built video in the browser. The renderer steps the same timeline frame by frame, so both show the same picture.
 // Themes can come from anyone, so the video sits in a sandbox. This page only tells it which moment to show, and plays the music.
 const frame = document.getElementById("video"), toggle = document.getElementById("toggle"), seek = document.getElementById("seek"), time = document.getElementById("time");
-const MAX_DRIFT = 0.15;
+// More than this, and a change of scene looks off the beat.
+const MAX_DRIFT = 0.05;
 
 const fitFrame = () => (frame.style.transform = `scale(${innerWidth / 1080})`);
 addEventListener("resize", fitFrame);
