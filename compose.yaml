@@ -16,7 +16,7 @@ services:
       PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8080}
       # Optional. Lets people stay signed in by saving their API key encrypted. Create one with: openssl rand -hex 32
       ORBITWRAPPED_SECRET: ${ORBITWRAPPED_SECRET:-}
-      # Optional, needs ORBITWRAPPED_SECRET. BookOrbit usernames, separated by commas, who are admins here too.
+      # Optional. BookOrbit usernames, separated by commas, who are admins here too.
       ADMINS: ${ADMINS:-}
       # Optional single sign-on with any OpenID Connect provider, needs ORBITWRAPPED_SECRET.
       # Give the provider this redirect address: PUBLIC_URL followed by /auth/callback

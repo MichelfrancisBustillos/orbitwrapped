@@ -13,7 +13,6 @@ if (secret && secret.length < 32) throw new Error("ORBITWRAPPED_SECRET must be a
 
 /** BookOrbit usernames, spelled exactly as there. */
 const admins = (process.env.ADMINS ?? "").split(",").map((name) => name.trim()).filter(Boolean);
-if (admins.length && !secret) throw new Error("ADMINS needs ORBITWRAPPED_SECRET, because admin runs use saved keys");
 
 const inviteCode = process.env.INVITE_CODE?.trim() || null;
 const otherServers = process.env.OTHER_SERVERS?.trim() || "false";

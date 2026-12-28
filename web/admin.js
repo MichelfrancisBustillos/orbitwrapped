@@ -60,6 +60,7 @@ async function load() {
     if (!info.people.length) $("#people").append(el("p", { textContent: "Nobody yet. Add someone below, or ask people to tick “Include me in admin runs” on their own page." }));
     $("#all-row").hidden = info.people.length < 2;
     $("#runs").hidden = $("#run-form").hidden = !info.runs;
+    $("#no-runs").hidden = info.runs;
     $("#videos").hidden = !info.videos.length;
     $("#videos ul").replaceChildren(...info.videos.map((v) => videoRow(v, load)));
     countChosen();

@@ -66,7 +66,7 @@ All settings go in `.env`.
 | `PORT` | `8080` | The port on your machine. |
 | `CPUS`, `MEMORY` | `4`, `4g` | Limits for the container. The renderer uses one worker per CPU and about 1 GB for each. |
 | `ORBITWRAPPED_SECRET` | none | Encrypts saved API keys. Needed for "Keep me signed in", admin runs and single sign-on. At least 32 characters. |
-| `ADMINS` | none | Who is an admin here besides BookOrbit's own admins: BookOrbit usernames, separated by commas, spelled exactly as in BookOrbit. Needs `ORBITWRAPPED_SECRET`. See [Admins](#admins). |
+| `ADMINS` | none | Who is an admin here besides BookOrbit's own admins: BookOrbit usernames, separated by commas, spelled exactly as in BookOrbit. See [Admins](#admins). |
 | `OTHER_SERVERS` | `false` | `true` lets people use OrbitWrapped with their own BookOrbit server. See [Other people's servers](#other-peoples-servers). |
 | `INVITE_CODE` | none | The code people need for that, at least 8 characters. |
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | none | Turns on single sign-on. |
@@ -152,11 +152,12 @@ Admins get an **Admin** link at the top of the page. There are three ways to bec
 | `ADMINS` | The BookOrbit usernames in that setting. | When you change the setting and run `docker compose up -d` |
 
 - **BookOrbit only says that someone is an admin when their key has Administrator access.** With an ordinary key, a BookOrbit admin is a normal user here. Such a key can do everything an admin can, so give it Read access and a short lifetime, or use one of the other two ways.
+- **You don't need single sign-on.** The console works the same for admins who sign in with a key. Without `ORBITWRAPPED_SECRET`, only [admin runs](#admin-runs) are missing, because they use saved keys.
 - **The group has to be in the ID token**, spelled exactly the same, as one name or a list of names. Authentik does this by default. If your provider uses another claim than `groups`, set `OIDC_GROUPS_CLAIM`.
 - **An hour after signing in**, opening the admin page sends people through single sign-on again to check that they are still in the group. Most providers do this without asking for anything. The same goes for people in `ADMINS` who have no key.
 - **People from other servers** are never admins.
 
-The admin console lists everyone who has signed in, with their name, username, first and last sign-in, whether they created a video, and whether they exported it, which means downloaded it or made a share link. It never shows what they read, or their keys.
+The admin console lists everyone who has signed in, with a key or with single sign-on: their name, username, first and last sign-in, whether they created a video, and whether they exported it, which means downloaded it or made a share link. It never shows what they read, or their keys.
 
 ## Admin runs
 

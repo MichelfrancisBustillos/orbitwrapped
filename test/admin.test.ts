@@ -208,12 +208,27 @@ test("lists who signed in, and whether they created and exported a video", async
   assert.deepEqual([(await reader("cy")).madeVideo, (await reader("cy")).exported], [false, true]);
 });
 
-test("works for BookOrbit's admins without a secret, except for runs", async () => {
+const NO_SSO = { OIDC_ISSUER: "", OIDC_CLIENT_ID: "", OIDC_CLIENT_SECRET: "", OIDC_ADMIN_GROUP: "", BOOKORBIT_ADMIN_KEY: "" };
+test("works in full without single sign-on", async () => {
   await stopApp();
-  await startApp({ ORBITWRAPPED_SECRET: "", ADMINS: "", OIDC_ISSUER: "", OIDC_ADMIN_GROUP: "", BOOKORBIT_ADMIN_KEY: "" });
+  await startApp({ ...NO_SSO, ADMINS: "" });
+  const admin = await signIn("dee-key");
+  assert.equal((await call("GET", "/api/options")).body.sso, null);
+  assert.equal((await call("GET", "/api/admin", admin)).body.runs, true);
+  assert.equal((await call("POST", "/api/admin/people", admin, { key: "bo-key" })).status, 201);
+  assert.equal(await isAdmin(await signIn("bo-key")), false);
+});
+
+test("works without a secret too, except for runs", async () => {
+  await stopApp();
+  await startApp({ ...NO_SSO, ORBITWRAPPED_SECRET: "" });
+  assert.equal(await isAdmin(await signIn("alex-key")), true);
   const admin = await signIn("dee-key");
   assert.equal((await call("GET", "/api/admin", admin)).body.runs, false);
-  assert.equal((await call("GET", "/api/admin/readers", admin)).status, 200);
+  const reader = await signIn("bo-key");
+  assert.equal(await isAdmin(reader), false);
+  assert.deepEqual((await call("GET", "/api/admin/readers", admin)).body.slice(0, 2).map((r: any) => r.username), ["bo", "dee"]);
+  for (const [method, path] of ROUTES) assert.equal((await call(method, path, reader, method === "GET" ? undefined : {})).status, 403, `${method} ${path}`);
   assert.equal((await call("POST", "/api/admin/runs", admin, {})).status, 404);
   assert.equal((await call("GET", "/api/overview", admin)).body.runs, null);
 });
