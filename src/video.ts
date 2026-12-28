@@ -1,21 +1,40 @@
 import { cpSync, mkdirSync, writeFileSync } from "node:fs";
-import { prepareMusic } from "./music.ts";
+import { findBeats, prepareMusic } from "./music.ts";
 import { scenesFor } from "./scenes.ts";
 import type { Theme } from "./theme-store.ts";
 import type { Year } from "./year.ts";
 
 type Options = { theme: Pick<Theme, "dir" | "scenes">; hiddenScenes: string[]; music: string | null };
 
+/** The longest a scene waits for a beat. Where the music has a longer pause, the scene ends when it would have. */
+const MAX_WAIT = 1;
+const toHundredths = (seconds: number) => Math.round(seconds * 100) / 100;
+
+/** Lengthens scenes so that each next one starts on a beat. Never shortens one, because its own length is what it takes to read. */
+export function endOnBeats(lengths: number[], beats: number[]): number[] {
+  let start = 0;
+  return lengths.map((seconds, i) => {
+    const end = toHundredths(start + seconds);
+    const beat = i < lengths.length - 1 ? beats.map(toHundredths).find((b) => b >= end && b <= end + MAX_WAIT) : undefined;
+    const length = toHundredths((beat ?? end) - start);
+    start = beat ?? end;
+    return length;
+  });
+}
+
 /** Writes a self-contained folder that both the renderer and the browser preview can play. */
 export async function buildVideo(year: Year, coversDir: string, outDir: string, { theme, hiddenScenes, music }: Options) {
   for (const id of hiddenScenes) if (!theme.scenes.some((s) => s.id === id)) throw new Error(`Unknown scene: ${id}`);
-  const scenes = (await scenesFor(theme.dir, year)).filter((s) => !hiddenScenes.includes(s.id));
-  if (scenes.length === 0) throw new Error("Choose at least one scene");
+  const chosen = (await scenesFor(theme.dir, year)).filter((s) => !hiddenScenes.includes(s.id));
+  if (chosen.length === 0) throw new Error("Choose at least one scene");
+  const longest = chosen.reduce((sum, s) => sum + s.seconds + MAX_WAIT, 0);
+  const lengths = endOnBeats(chosen.map((s) => s.seconds), music ? await findBeats(music, longest) : []);
+  const scenes = chosen.map((s, i) => ({ ...s, seconds: lengths[i]! }));
 
   let start = 0;
   const clips = scenes.map((s) => {
     const clip = `<div id="${s.id}" class="clip fill" data-start="${start}" data-duration="${s.seconds}" data-track-index="1"><div class="stage fill"></div></div>`;
-    start = Math.round((start + s.seconds) * 100) / 100;
+    start = toHundredths(start + s.seconds);
     return clip;
   });
 

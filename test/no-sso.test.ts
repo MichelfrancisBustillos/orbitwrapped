@@ -14,7 +14,7 @@ const { ORBITWRAPPED_SECRET, ADMINS, OIDC_ISSUER, BOOKORBIT_ADMIN_KEY, ...clean 
 const environment = (more: Record<string, string>) => ({ ...clean, PATH: `${dir}/bin:${process.env.PATH}`, PORT: "18082", PUBLIC_URL: APP, BOOKORBIT_URL: "http://localhost:13993", DATA_DIR: `${dir}/data`, THEMES_DIR: `${dir}/themes`, MUSIC_DIR: `${dir}/music`, ...more });
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 mkdirSync(`${dir}/bin`);
-writeFileSync(`${dir}/bin/hyperframes`, `#!/bin/sh\nfor last; do :; done\nprintf 0123456789 > "$last"\n`);
+writeFileSync(`${dir}/bin/hyperframes`, `#!/bin/sh\n[ "$1" = beats ] && echo '{"beatTimes":[]}' && exit\nfor last; do :; done\nprintf 0123456789 > "$last"\n`);
 chmodSync(`${dir}/bin/hyperframes`, 0o755);
 const fake = await fakeBookOrbit(13993);
 let app: ChildProcess | null = null;
