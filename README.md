@@ -78,7 +78,7 @@ docker compose up -d
 
 Open the address you set as `PUBLIC_URL`.
 
-To update, run `docker compose pull`, then the same command again. If you installed version 1.0.0, also download `compose.yaml` again and create the folders `themes` and `music` next to it.
+To update, run `docker compose pull`, then the same command again. If you installed version 1.0.0 or 1.1.0, also download `compose.yaml` again and create the folders `themes` and `music` next to it.
 
 ## Settings
 
