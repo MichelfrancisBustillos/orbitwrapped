@@ -22,6 +22,15 @@
     <p>You're signed in as <strong></strong>. Paste your BookOrbit key once to link it. It is saved on this server, encrypted, so next time you only need to sign in.</p>
     <button type="button" class="quiet" id="cancel-linking">Use a different account</button>
   </div>
+  <form id="password-form" hidden>
+    <label for="username">BookOrbit username</label>
+    <input id="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="100" required>
+    <label for="password">BookOrbit password</label>
+    <input id="password" type="password" autocomplete="current-password" maxlength="1024" required aria-describedby="password-help">
+    <p id="password-help" class="hint">This site passes your password to BookOrbit once, to check who you are, and doesn't save it.</p>
+    <button class="button">Sign in</button>
+    <p class="error" role="alert"></p>
+  </form>
   <button type="button" class="quiet" id="use-key" hidden>Use an API key instead</button>
   <form id="key-form">
     <div id="server-row" hidden>
@@ -36,11 +45,13 @@
     </div>
     <label for="key">BookOrbit API key</label>
     <input id="key" type="password" autocomplete="off" spellcheck="false" required aria-describedby="key-help">
-    <p id="key-help" class="hint">In BookOrbit, open Settings, You, API keys. Create a key with Read access and no permissions.</p>
+    <p id="key-help" class="hint">In BookOrbit, open Settings, You, API keys. Create a key with Read access and no permissions. BookOrbit admins who want to use this site's admin console also need to turn on Administrator access.</p>
     <label class="check" id="remember-row" hidden><input id="remember" type="checkbox"> <span>Keep me signed in on this device<small>Saves your key on this server, encrypted, until you sign out.</small></span></label>
     <button class="button">Sign in</button>
     <p class="error" role="alert"></p>
   </form>
+  <button type="button" class="quiet" id="use-password" hidden>Use your BookOrbit password instead</button>
+  <p class="hint" id="seen-by-admins">Admins of this site can see when you signed in, and whether you created and exported a video. That list never shows what you read, or your key.</p>
 </main>
 
 <main id="studio" hidden>
@@ -85,7 +96,7 @@
       <p class="hint">This video uses what you share with BookOrbit's admins. Your own key adds pages, your highest rated book, a highlight, your goal, the time of day you read, and earlier years.</p>
       <label for="own-key-value">BookOrbit API key</label>
       <input id="own-key-value" type="password" autocomplete="off" spellcheck="false" required aria-describedby="own-key-help">
-      <p id="own-key-help" class="hint">In BookOrbit, open Settings, You, API keys. Create a key with Read access and no permissions. It is saved on this server, encrypted.</p>
+      <p id="own-key-help" class="hint">In BookOrbit, open Settings, You, API keys. Create a key with Read access and no permissions.<span id="own-key-saved"> It is saved on this server, encrypted.</span></p>
       <button class="button">Add key</button>
       <p class="error" role="alert"></p>
     </form>

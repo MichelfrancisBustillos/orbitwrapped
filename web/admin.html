@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Admin runs, OrbitWrapped</title>
+<title>Admin, OrbitWrapped</title>
 <link rel="icon" href="/icon.svg">
 <link rel="stylesheet" href="/app.css">
 </head>
@@ -15,11 +15,15 @@
 </header>
 
 <main id="admin">
-  <h1>Create videos for your readers</h1>
+  <h1>Admin console</h1>
   <p class="error" id="page-error" role="alert"></p>
   <div id="admin-body" hidden>
-    <section>
-      <h2>People</h2>
+    <section id="no-runs" hidden>
+      <h2>Create videos for people</h2>
+      <p class="hint">This needs the ORBITWRAPPED_SECRET setting, which encrypts the keys it uses. The README says how to create one. Everything else here works without it.</p>
+    </section>
+    <section id="runs">
+      <h2>Create videos for people</h2>
       <p class="hint">People who join on their own page keep their video to themselves. You can watch and share the videos of people you add.</p>
       <label class="check" id="all-row"><input id="all" type="checkbox" checked> <span>Everyone</span></label>
       <div id="people"></div>
@@ -45,6 +49,14 @@
       <p class="error" role="alert"></p>
     </form>
     <section id="videos" hidden><h2>Videos</h2><ul></ul></section>
+    <section>
+      <h2>Everyone who signed in</h2>
+      <p class="hint">This never shows what someone read. A video counts as exported once its owner downloaded it or made a share link.</p>
+      <table id="readers">
+        <thead><tr><th scope="col">Name</th><th scope="col">First sign-in</th><th scope="col">Last sign-in</th><th scope="col">Created a video</th><th scope="col">Exported it</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </section>
   </div>
 </main>
 <script src="/common.js"></script>

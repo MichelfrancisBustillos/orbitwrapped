@@ -31,6 +31,18 @@ function personRow(person) {
   return row;
 }
 
+const moment = (time) => new Date(time).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+function readerRow(reader) {
+  // Phones show each cell under its own label instead of a column.
+  const cell = (label, value) => {
+    const node = el("td", { textContent: value });
+    node.dataset.label = label;
+    return node;
+  };
+  const about = el("small", { textContent: reader.server ? `${reader.username}, ${reader.server}` : reader.username });
+  return el("tr", {}, el("th", { scope: "row" }, reader.name, about), cell("First sign-in", moment(reader.firstSignIn)), cell("Last sign-in", moment(reader.lastSignIn)), cell("Created a video", reader.madeVideo ? "Yes" : "No"), cell("Exported it", reader.exported ? "Yes" : "No"));
+}
+
 async function attempt(error, action) {
   error.textContent = "";
   try {
@@ -47,6 +59,8 @@ async function load() {
     $("#people").replaceChildren(...info.people.map(personRow));
     if (!info.people.length) $("#people").append(el("p", { textContent: "Nobody yet. Add someone below, or ask people to tick “Include me in admin runs” on their own page." }));
     $("#all-row").hidden = info.people.length < 2;
+    $("#runs").hidden = $("#run-form").hidden = !info.runs;
+    $("#no-runs").hidden = info.runs;
     $("#videos").hidden = !info.videos.length;
     $("#videos ul").replaceChildren(...info.videos.map((v) => videoRow(v, load)));
     countChosen();
@@ -98,6 +112,7 @@ attempt($("#page-error"), async () => {
   $("#theme").replaceChildren(...info.themes.map((t) => el("option", { value: t.id, textContent: t.name })));
   $("#music").replaceChildren(...info.tracks.map(trackOption), el("option", { value: "", textContent: "No music" }));
   $("#music").value = info.defaultTrack;
+  $("#readers tbody").replaceChildren(...(await api("GET", "/api/admin/readers")).map(readerRow));
   $("#admin-body").hidden = false;
   if (!info.people.length) return;
   // Shows whose key has stopped working before a run is started.
