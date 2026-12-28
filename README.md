@@ -27,6 +27,7 @@ The books, authors and covers in these pictures are invented.
 - Lets people hide scenes, and hide books so they are never named or shown.
 - Comes with four free tracks. People can also upload their own, up to 25 MB.
 - Takes more [themes and music](#add-themes-and-music). A theme is a single zip that you can share.
+- Shares the video straight from a phone or computer to other apps, through the device's own share sheet.
 - Creates share links that expire, with no account needed to watch.
 - Has an [admin console](#admins) for adding themes and music, seeing who has signed in and, if you set it up, creating videos for many people at once.
 - Optionally, lets people use it with their own BookOrbit server.
@@ -131,6 +132,15 @@ The card only does the drawing and the video encoding, so CPUs and memory still 
 
 Videos render one at a time. With 4 CPUs and 4 GB, one took about two minutes on a desktop PC.
 
+### Post it
+
+Select **Share** next to a finished video, wait until it is ready, then select **Choose an app**. The device's own share sheet opens, and you finish the post in the app you pick.
+
+- **Share** only appears over HTTPS, and in browsers that can pass on videos. Firefox can't. Use **Download** there.
+- Which apps are offered is up to the device and the apps.
+- Once a video is posted, OrbitWrapped can't take it back.
+- If you uploaded your own music, the app you post to may mute or block the video because of its copyright. The four included tracks are free to use.
+
 ### Leave things out
 
 **Leave out** lists the book types and libraries in that year. What someone ticks counts nowhere: not in totals, rankings, streaks or last year's number.
@@ -142,33 +152,6 @@ Videos render one at a time. With 4 CPUs and 4 GB, one took about two minutes on
 
 Libraries that someone hides from their statistics in BookOrbit never reach OrbitWrapped.
 
-## Admins
-
-Admins get an **Admin** link at the top of the page. There are three ways to become one:
-
-| | Who | When removing someone takes effect |
-| --- | --- | --- |
-| BookOrbit | BookOrbit admins who sign in with their BookOrbit password, or with a key that has **Administrator access**. | Within 5 minutes |
-| Your sign-in provider | Members of the group in `OIDC_ADMIN_GROUP`, with or without a key of their own. | Within an hour |
-| `ADMINS` | The BookOrbit usernames in that setting. | When you change the setting and run `docker compose up -d` |
-
-- **With a key, BookOrbit only says that someone is an admin when the key has Administrator access.** With an ordinary key, a BookOrbit admin is a normal user here. A key with that access can read everything an admin can, so give it Read access and a short lifetime, or use one of the other ways.
-- **Signing in with a password** is offered when you set up [Without API keys](#without-api-keys).
-- **You don't need single sign-on.** The console works the same for admins who sign in with a key or a password. Without `ORBITWRAPPED_SECRET`, only [admin runs](#admin-runs) are missing, because they use saved keys.
-- **The group has to be in the ID token**, spelled exactly the same, as one name or a list of names. Authentik does this by default. If your provider uses another claim than `groups`, set `OIDC_GROUPS_CLAIM`.
-- **An hour after signing in**, opening the admin page sends people through single sign-on again to check that they are still in the group. Most providers do this without asking for anything. The same goes for people in `ADMINS` who use single sign-on without a key.
-- **People from other servers** are never admins.
-
-In the admin console, admins can:
-
-- **Add and remove themes and music** that everyone on your site can use. They end up in the [folders described below](#add-themes-and-music). Only what was added can be removed, and finished videos stay.
-- **Download any theme as a zip**, to share it or to start one of their own.
-- **See who uses the site.**
-
-Everyone who becomes an admin can add themes, and themes contain code. Read [Only add themes you trust](#only-add-themes-you-trust) first.
-
-The list of people shows everyone who has signed in, whether with a key, a password or single sign-on: their name, username, first and last sign-in, whether they created a video, and whether they exported it, which means downloaded it or made a share link. It never shows what they read, or their keys.
-
 ## Add themes and music
 
 The easiest way is the [admin console](#admins). You can also use the two folders next to `compose.yaml`, which hold everything that was added either way:
@@ -176,7 +159,7 @@ The easiest way is the [admin console](#admins). You can also use the two folder
 | Folder | What goes in |
 | --- | --- |
 | `themes` | Theme zips, just as you got them. Don't unpack them. |
-| `music` | MP3, WAV, FLAC, OGG, M4A or AAC files, up to 25 MB each. |
+| `music` | MP3, WAV, FLAC, OGG, M4A or AAC files of at least 5 seconds, up to 25 MB each. |
 
 Copy a file in and reload the page. No restart is needed. Everyone who uses your site can then choose it. Delete the file to take it away again. The themes and music that come with OrbitWrapped always stay, and nothing you add can replace them.
 
@@ -261,6 +244,33 @@ Give people the zip. They add it in their admin console or copy it into their ow
 - Use only fonts, pictures and music that you may pass on, and add their licences as text files.
 - Say in `license` what others may do with your theme. GSAP has its own [terms](#licence-and-credits), but it isn't part of the zip.
 - To publish a new version, keep the `id`. A zip with the same `id` replaces the old one if it replaces the file, so keep the file name `<id>.zip` too.
+
+## Admins
+
+Admins get an **Admin** link at the top of the page. There are three ways to become one:
+
+| | Who | When removing someone takes effect |
+| --- | --- | --- |
+| BookOrbit | BookOrbit admins who sign in with their BookOrbit password, or with a key that has **Administrator access**. | Within 5 minutes |
+| Your sign-in provider | Members of the group in `OIDC_ADMIN_GROUP`, with or without a key of their own. | Within an hour |
+| `ADMINS` | The BookOrbit usernames in that setting. | When you change the setting and run `docker compose up -d` |
+
+- **With a key, BookOrbit only says that someone is an admin when the key has Administrator access.** With an ordinary key, a BookOrbit admin is a normal user here. A key with that access can read everything an admin can, so give it Read access and a short lifetime, or use one of the other ways.
+- **Signing in with a password** is offered when you set up [Without API keys](#without-api-keys).
+- **You don't need single sign-on.** The console works the same for admins who sign in with a key or a password. Without `ORBITWRAPPED_SECRET`, only [admin runs](#admin-runs) are missing, because they use saved keys.
+- **The group has to be in the ID token**, spelled exactly the same, as one name or a list of names. Authentik does this by default. If your provider uses another claim than `groups`, set `OIDC_GROUPS_CLAIM`.
+- **An hour after signing in**, opening the admin page sends people through single sign-on again to check that they are still in the group. Most providers do this without asking for anything. The same goes for people in `ADMINS` who use single sign-on without a key.
+- **People from other servers** are never admins.
+
+In the admin console, admins can:
+
+- **Add and remove themes and music** that everyone on your site can use. They end up in the [folders described above](#add-themes-and-music). Only what was added can be removed, and finished videos stay.
+- **Download any theme as a zip**, to share it or to start one of their own.
+- **See who uses the site.**
+
+Everyone who becomes an admin can add themes, and themes contain code. Read [Only add themes you trust](#only-add-themes-you-trust) first.
+
+The list of people shows everyone who has signed in, whether with a key, a password or single sign-on: their name, username, first and last sign-in, whether they created a video, and whether they exported it, which means downloaded it or made a share link. It never shows what they read, or their keys.
 
 ## Admin runs
 
@@ -352,7 +362,7 @@ Anyone can still add their own key on their page to get everything.
 - **Admins can see who has signed in**: name, username, first and last sign-in, and whether they created and exported a video. That list is kept until you delete the data. It never holds titles, reading data or keys.
 - **Hidden books** are never named or shown, and don't count toward top authors. They still count in totals such as books finished and hours.
 - **Videos, share links, uploaded music and collected reading** are deleted after 30 days, and previews after about a day. The name, hidden books, hidden scenes, and left-out types and libraries someone last chose are kept.
-- **Share links** let anyone who has them watch and download. Pages ask search engines not to list them. The owner can turn a link off at any time.
+- **Share links** let anyone who has them watch and download. Pages ask search engines not to list them. The owner can turn a link off at any time. Apps where someone pastes a link show the name in the video and the year, and may keep showing them after the link ends.
 - **Outside connections** go only to your BookOrbit server and, if you use them, your sign-in provider and the servers people bring. Rendering happens inside the container, without network access.
 
 Everything is stored in the `data` volume, except added themes and music, which stay in their folders. `docker compose down` keeps the volume, and `docker compose down -v` deletes it for good.

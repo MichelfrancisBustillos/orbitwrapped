@@ -25,6 +25,7 @@ small { display: block; }
 .button:disabled { background: var(--line); color: var(--dim); cursor: default; }
 .quiet { display: inline-block; min-height: 40px; padding: 8px 0; border: 0; background: none; color: var(--tide); font: 600 16px/24px Figtree, sans-serif; text-decoration: none; cursor: pointer; }
 .quiet:hover { text-decoration: underline; }
+.quiet:disabled { color: var(--dim); text-decoration: none; cursor: default; }
 .file { position: relative; margin: 4px 0 0; }
 .file input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; font-size: 0; }
 .file:focus-within { outline: 3px solid var(--tide); }

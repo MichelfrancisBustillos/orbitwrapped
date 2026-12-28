@@ -735,6 +735,7 @@ const routes: [method: string, path: RegExp, handler: (context: Context) => unkn
     ["GET", "/(common|app|admin|play)\\.js", ({ req, res, params }) => sendFile(req, res, `web/${params[0]}.js`)],
     ["GET", "/app\\.css", file("web/app.css")],
     ["GET", "/icon\\.svg", file("web/icon.svg")],
+    ["GET", "/share-card\\.jpg", file("web/share-card.jpg")],
     ["GET", "/fonts/(unbounded|figtree)\\.woff2", ({ req, res, params }) => sendFile(req, res, `assets/fonts/${params[0]}.woff2`)],
     ["GET", "/healthz", ({ res }) => sendJson(res, 200, { ok: true })],
     ["GET", "/api/options", options],

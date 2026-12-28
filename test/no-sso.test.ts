@@ -1,16 +1,17 @@
 // The whole app without single sign-on: first with only the two required settings, then with saved sign-ins, admin runs and passwords.
 import assert from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { after, test } from "node:test";
 import { fakeBookOrbit, login, openSessions, views, YEAR } from "./fake-bookorbit.ts";
+import { theme, zip } from "./make-zip.ts";
 
 const APP = "http://localhost:18082";
 const dir = mkdtempSync(`${tmpdir()}/ow-no-sso-`);
 const SECRET = { ORBITWRAPPED_SECRET: "a-test-secret-that-is-long-enough-123" };
 const { ORBITWRAPPED_SECRET, ADMINS, OIDC_ISSUER, BOOKORBIT_ADMIN_KEY, ...clean } = process.env;
-const environment = (more: Record<string, string>) => ({ ...clean, PATH: `${dir}/bin:${process.env.PATH}`, PORT: "18082", PUBLIC_URL: APP, BOOKORBIT_URL: "http://localhost:13993", DATA_DIR: `${dir}/data`, ...more });
+const environment = (more: Record<string, string>) => ({ ...clean, PATH: `${dir}/bin:${process.env.PATH}`, PORT: "18082", PUBLIC_URL: APP, BOOKORBIT_URL: "http://localhost:13993", DATA_DIR: `${dir}/data`, THEMES_DIR: `${dir}/themes`, MUSIC_DIR: `${dir}/music`, ...more });
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 mkdirSync(`${dir}/bin`);
 writeFileSync(`${dir}/bin/hyperframes`, `#!/bin/sh\nfor last; do :; done\nprintf 0123456789 > "$last"\n`);
@@ -55,9 +56,10 @@ async function signIn(key: string, remember = false) {
   assert.equal(reply.status, 200, reply.body.error);
   return reply.cookie;
 }
-async function makeVideo(cookie: string) {
+async function makeVideo(cookie: string, choices = {}) {
   await until(async () => (await call("GET", `/api/years/${YEAR}`, cookie)).body.state === "ready");
-  const preview = await call("POST", "/api/previews", cookie, { year: YEAR, name: "Alex", theme: "cosmic", music: null, hiddenScenes: [], hiddenBooks: [], leftOutTypes: [], leftOutLibraries: [] });
+  const preview = await call("POST", "/api/previews", cookie, { year: YEAR, name: "Alex", theme: "cosmic", music: null, hiddenScenes: [], hiddenBooks: [], leftOutTypes: [], leftOutLibraries: [], ...choices });
+  assert.equal(preview.status, 201, preview.body.error);
   const { id } = (await call("POST", "/api/videos", cookie, { project: preview.body.id })).body;
   await until(async () => (await call("GET", "/api/videos", cookie)).body.some((v: any) => v.id === id && v.status === "done"));
   return id as string;
@@ -76,6 +78,27 @@ test("works with only the two required settings", async () => {
   const share = (await call("POST", `/api/videos/${id}/share`, cookie)).body.share.url.replace(APP, "");
   assert.equal((await call("GET", `${share}/video`)).body, "0123456789");
   assert.equal((await call("GET", "/api/admin", cookie)).status, 403);
+});
+
+test("uses added themes and music with only the two required settings", async () => {
+  await startApp();
+  const tone = `${dir}/tone.mp3`;
+  execFileSync("ffmpeg", ["-loglevel", "error", "-f", "lavfi", "-i", "sine=duration=6", tone]);
+  writeFileSync(`${dir}/themes/neon.zip`, zip(theme({ music: "own.mp3" }, [{ path: "music/own.mp3", data: readFileSync(tone) }])));
+  copyFileSync(tone, `${dir}/music/tone.mp3`);
+
+  const cookie = await signIn("alex-key");
+  const { body } = await call("GET", "/api/overview", cookie);
+  assert.equal(body.themes.find((t: any) => t.id === "neon").music, "neon/own.mp3");
+  for (const music of ["neon/own.mp3", "tone.mp3"]) {
+    assert.ok(body.tracks.some((t: any) => t.file === music), music);
+    await makeVideo(cookie, { theme: "neon", music });
+  }
+  const preview = await call("POST", "/api/previews", cookie, { year: YEAR, name: "Alex", theme: "neon", music: "tone.mp3", hiddenScenes: [], hiddenBooks: [], leftOutTypes: [], leftOutLibraries: [] });
+  assert.deepEqual(preview.body.scenes, ["intro"]);
+  const page = await fetch(`${APP}/preview/${preview.body.id}/index.html`);
+  assert.equal(page.status, 200);
+  assert.match(page.headers.get("content-security-policy")!, /^sandbox allow-scripts;/);
 });
 
 test("keeps people signed in and lets admins run videos", async () => {
