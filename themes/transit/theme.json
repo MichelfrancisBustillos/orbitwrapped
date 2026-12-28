@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "id": "transit",
+  "name": "Transit Map",
+  "author": "OrbitWrapped",
+  "description": "One line through the year, with a stop for every scene.",
+  "license": "MIT",
+  "music": "midnight-cruiser.m4a"
+}

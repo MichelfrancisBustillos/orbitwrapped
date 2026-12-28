@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "id": "atlas",
+  "name": "Night Sky Atlas",
+  "author": "OrbitWrapped",
+  "description": "A printed star chart in ink and gold that turns from scene to scene.",
+  "license": "MIT",
+  "music": "exploration-theme.m4a"
+}

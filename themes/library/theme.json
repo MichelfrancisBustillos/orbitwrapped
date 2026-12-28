@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "id": "library",
+  "name": "Library Card",
+  "author": "OrbitWrapped",
+  "description": "Stamped cards and typed slips from an old library's catalog.",
+  "license": "MIT",
+  "music": "chill-lofi-inspired.m4a"
+}

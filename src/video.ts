@@ -3,18 +3,11 @@ import { runInNewContext } from "node:vm";
 import { prepareMusic } from "./music.ts";
 import type { Year } from "./year.ts";
 
-/** `music` is the track that suits the theme best. It is what people get until they choose another. */
-export const THEMES = [
-  { id: "cosmic", title: "Cosmic", music: "space-synth-wave.m4a" },
-  { id: "bold", title: "Bold", music: "rhythm-factory.m4a" },
-  { id: "atlas", title: "Night Sky Atlas", music: "exploration-theme.m4a" },
-  { id: "library", title: "Library Card", music: "chill-lofi-inspired.m4a" },
-  { id: "covers", title: "Cover Story", music: "mocha-frapp.m4a" },
-  { id: "transit", title: "Transit Map", music: "midnight-cruiser.m4a" },
-  { id: "pulp", title: "Pulp", music: "jazzy-battle-theme.m4a" },
-  { id: "bookshelf", title: "Bookshelf", music: "ladada-guitar.m4a" },
-  { id: "arcade", title: "Arcade", music: "it-takes-a-hero.m4a" },
-];
+/** What each theme's theme.json says about it, Cosmic first. `music` is the track that suits it best, which people get until they choose another. */
+export const THEMES = readdirSync("themes", { withFileTypes: true }).filter((f) => f.isDirectory()).map((f) => {
+  const { id, name, music }: { id: string; name: string; music: string } = JSON.parse(readFileSync(`themes/${f.name}/theme.json`, "utf8"));
+  return { id, title: name, music };
+}).sort((a, b) => Number(b.id === "cosmic") - Number(a.id === "cosmic") || a.title.localeCompare(b.title));
 
 type Scene = { id: string; title: string; seconds: number; show?: (year: Year) => unknown };
 type Options = { theme: string; hiddenScenes: string[]; music: string | null };

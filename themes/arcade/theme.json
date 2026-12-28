@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "id": "arcade",
+  "name": "Arcade",
+  "author": "OrbitWrapped",
+  "description": "Neon pixels, high scores and a hero who walks through the year with a book.",
+  "license": "MIT",
+  "music": "it-takes-a-hero.m4a"
+}

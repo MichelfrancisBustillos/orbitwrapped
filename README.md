@@ -32,15 +32,15 @@ OrbitWrapped is a small self-hosted web app that sits next to your BookOrbit ser
 
 **Pulp**
 
-![Five scenes of the Pulp theme: a city under a red moon, a rocket for the number of books, a clock, months as buildings, and the reading type with a pair of eyes](docs/images/pulp.jpg)
+![Five scenes of the Pulp theme: a city under a red moon, a rocket for the number of books, a clock, months as buildings, and the reading type with a pair of eyes.](docs/images/pulp.jpg)
 
 **Bookshelf**
 
-![Five scenes of the Bookshelf theme: the year as four fat books, a spine for every finished book, the top books as a pile, the reading type on a gilded cover, and a highlight in an open book](docs/images/bookshelf.jpg)
+![Five scenes of the Bookshelf theme: the year as four fat books, a spine for every finished book, the top books as a pile, the reading type on a gilded cover, and a highlight in an open book.](docs/images/bookshelf.jpg)
 
 **Arcade**
 
-![Five scenes of the Arcade theme: the title screen, an invader for every finished book, the high scores, a wall of bricks with a brick for every day, and the reading type as a character](docs/images/arcade.jpg)
+![Five scenes of the Arcade theme: the title screen, an invader for every finished book, the high scores, a wall of bricks with a brick for every day, and the reading type as a character.](docs/images/arcade.jpg)
 
 The books, authors and covers in these pictures are invented.
 
