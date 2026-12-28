@@ -30,6 +30,10 @@ OrbitWrapped is a small self-hosted web app that sits next to your BookOrbit ser
 
 ![Five scenes of the Transit Map theme: the year as four route bullets, a stop for each of 47 finished books, genres as branching lines, the reading type as a large bullet, and the year on a departure board.](docs/images/transit.jpg)
 
+**Pulp**
+
+![Five scenes of the Pulp theme: Five Pulp scenes: a city under a red moon, a rocket for the number of books, a clock, months as buildings, and the reading type with a pair of eyes](docs/images/pulp.jpg)
+
 The books, authors and covers in these pictures are invented.
 
 ## What it does
@@ -281,7 +285,7 @@ OrbitWrapped's own code is under the [MIT licence](LICENSE). These parts have th
 | Part | Licence |
 | --- | --- |
 | [GSAP](https://gsap.com), which animates the scenes (`assets/gsap.min.js`) | [GSAP Standard "No Charge" licence](https://gsap.com/standard-license). It is not open source. Read it before you build something else on this code. |
-| [Unbounded](https://github.com/googlefonts/unbounded), [Figtree](https://github.com/erikdkennedy/figtree), [EB Garamond](https://github.com/octaviopardo/EBGaramond12) and [Courier Prime](https://github.com/quoteunquoteapps/CourierPrime) fonts | [SIL Open Font License 1.1](assets/fonts/OFL.txt) |
+| [Unbounded](https://github.com/googlefonts/unbounded), [Figtree](https://github.com/erikdkennedy/figtree), [EB Garamond](https://github.com/octaviopardo/EBGaramond12), [Courier Prime](https://github.com/quoteunquoteapps/CourierPrime), [Anton](https://github.com/googlefonts/AntonFont) and [Bangers](https://github.com/googlefonts/bangers) fonts | [SIL Open Font License 1.1](assets/fonts/OFL.txt) |
 | [HyperFrames](https://github.com/heygen-com/hyperframes), which renders the video (installed in the image) | Apache 2.0 |
 | [FFmpeg](https://ffmpeg.org) (installed in the image) | GPL build from [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds), made from FFmpeg commit [`1a748fe2cd`](https://github.com/FFmpeg/FFmpeg/commit/1a748fe2cd) |
 | [Chrome Headless Shell](https://github.com/GoogleChromeLabs/chrome-for-testing), which draws the frames (installed in the image) | Chromium's BSD licence and those of its parts |
@@ -296,5 +300,6 @@ The bundled music is dedicated to the public domain (CC0). Thank you to its arti
 - [Chill lofi inspired](https://opengameart.org/content/chill-lofi-inspired) by omfgdude
 - [Mocha Frapp](https://opengameart.org/content/mocha-frapp) by Alex McCulloch (Pro Sensory)
 - [Midnight Cruiser](https://opengameart.org/content/midnight-cruiser) by Zane Little Music
+- [Jazzy Battle Theme](https://opengameart.org/content/jazzy-battle-theme) by MintoDog
 
 BookOrbit and Spotify are names of their respective owners.
