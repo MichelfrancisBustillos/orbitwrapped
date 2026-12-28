@@ -53,7 +53,7 @@ function cabinet() {
 }
 
 const THEME = {
-  fonts: ["400 80px 'EB Garamond Local'", "700 40px 'EB Garamond Local'", "900 80px 'Figtree Local'"],
+  fonts: ["400 40px 'Courier Prime Local'", "700 40px 'Courier Prime Local'", "400 80px 'EB Garamond Local'", "700 40px 'EB Garamond Local'", "900 80px 'Figtree Local'"],
   background: () => cabinet(),
   /** The card is put back in the drawer. */
   leave: (stage, tl, end) => tl.fromTo(stage.firstElementChild, { y: 0 }, { y: 1290, duration: 0.35, ease: "power2.in", immediateRender: false }, end - 0.35),

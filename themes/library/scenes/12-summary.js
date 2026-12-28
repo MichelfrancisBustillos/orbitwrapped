@@ -11,7 +11,7 @@ scene({
     lines.forEach(([label, value], i) => {
       const top = 446 + i * 92, row = add(body, "p", "col row", "", { top: `${top}px`, lineHeight: "88px" });
       add(row, "span", "", label, { fontSize: "46px", flex: "none" });
-      add(row, "span", "one", value, { fontSize: "62px", fontWeight: 700 });
+      add(row, "span", "one typed", value, { fontSize: "56px", fontWeight: 700 });
       rule(body, top + 90);
       rise(row, at + 0.5 + i * 0.14, { y: 18, d: 0.35 });
     });

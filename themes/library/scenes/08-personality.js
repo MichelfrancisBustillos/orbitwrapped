@@ -10,6 +10,6 @@ scene({
     // The knock of the stamp moves the card.
     tl.fromTo(box, { y: 0 }, { y: 7, duration: 0.05, yoyo: true, repeat: 1, ease: "none" }, at + 1.1);
     [928, 1006, 1084, 1162, 1240].forEach((y) => rule(body, y));
-    rise(add(body, "p", "col", evidence, { top: "932px", fontSize: "60px", lineHeight: "78px" }), at + 1.5);
+    rise(add(body, "p", "col typed", evidence, { top: "938px", fontSize: "50px", lineHeight: "78px" }), at + 1.5);
   },
 });

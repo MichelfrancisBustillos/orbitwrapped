@@ -7,7 +7,7 @@ scene({
     rule(body, 374, C.red);
     add(body, "p", "col lead", "Reader's card");
     const name = add(body, "div", "col", "", { top: "420px", height: "170px", display: "flex", alignItems: "flex-end" });
-    fit(add(name, "p", "title", Y.name), 170);
+    fit(add(name, "p", "title typed", Y.name), 150);
     rule(body, 606, C.ink, 120, 768);
     rise(name, at + 0.55);
     stamp(tl, body, at + 1.2, { text: String(Y.year), size: 380, width: 740, style: { position: "absolute", left: "134px", top: "690px" } });

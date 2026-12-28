@@ -13,6 +13,6 @@ scene({
     tl.fromTo(clip, { y: -70, opacity: 0 }, { y: 0, opacity: 1, duration: 0.25, ease: "power2.in" }, at + 1);
     ratingRow(canvasSvg(body), rating, 504 - 2 * 104, 1010, 104, 50, (g, on) => svg(g, "path", { d: fiveStar(44), fill: on ? C.red : "none", stroke: C.red, "stroke-width": 4, "stroke-linejoin": "round" })).forEach((star, i) => tl.fromTo(star, { scale: 1.8, opacity: 0, transformOrigin: "50% 50%" }, { scale: 1, opacity: 1, duration: 0.16, ease: "power3.in" }, at + 1.2 + i * 0.13));
     const text = add(body, "div", "col", "", { top: "1082px", textAlign: "center" });
-    rise([add(text, "p", "one", title, { fontSize: "66px", lineHeight: 1.15 }), add(text, "p", "small one", author)], at + 1.3, { stagger: 0.12, d: 0.4 });
+    rise([add(text, "p", "one typed", title, { fontSize: "58px", lineHeight: 1.25 }), add(text, "p", "small one", author)], at + 1.3, { stagger: 0.12, d: 0.4 });
   },
 });

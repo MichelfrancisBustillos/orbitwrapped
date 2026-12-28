@@ -1,5 +1,7 @@
 @font-face { font-family: "EB Garamond Local"; src: url("../fonts/ebgaramond-400.woff2") format("woff2"); font-weight: 400; }
 @font-face { font-family: "EB Garamond Local"; src: url("../fonts/ebgaramond-700.woff2") format("woff2"); font-weight: 700; }
+@font-face { font-family: "Courier Prime Local"; src: url("../fonts/courierprime-400.ttf") format("truetype"); font-weight: 400; }
+@font-face { font-family: "Courier Prime Local"; src: url("../fonts/courierprime-700.ttf") format("truetype"); font-weight: 700; }
 @font-face { font-family: "Figtree Local"; src: url("../fonts/figtree.woff2") format("woff2"); font-weight: 300 900; }
 * { box-sizing: border-box; margin: 0; }
 html, body { background: #3A2115; }
@@ -10,6 +12,8 @@ html, body { background: #3A2115; }
 .head { font-size: 92px; font-weight: 400; letter-spacing: -0.015em; line-height: 1; text-wrap: balance; }
 .lead { font-size: 52px; line-height: 1.15; }
 .small { font-size: 40px; font-weight: 700; line-height: 1.2; }
+/* What a librarian typed on the card, as opposed to what was printed on it. */
+.typed { font-family: "Courier Prime Local", monospace; letter-spacing: -0.045em; }
 .red { color: #B02E26; }
 .one { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .two { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; padding-bottom: 0.1em; }

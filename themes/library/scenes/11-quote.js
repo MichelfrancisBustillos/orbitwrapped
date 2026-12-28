@@ -6,7 +6,7 @@ scene({
     add(body, "p", "col lead", "You highlighted", { top: "300px" });
     rule(body, 376, C.red);
     for (let y = 376 + line; y < 1390; y += line) rule(body, y);
-    const quote = add(body, "p", "col", "", { top: `${376 + (short ? 8 : 6)}px`, fontSize: `${short ? 90 : 68}px`, lineHeight: `${line}px`, letterSpacing: "-0.01em" });
+    const quote = add(body, "p", "col typed", "", { top: `${376 + (short ? 16 : 13)}px`, fontSize: `${short ? 76 : 58}px`, lineHeight: `${line}px`, textWrap: "balance" });
     const parts = `“${text}”`.split(/\s+/);
     parts.forEach((word, i) => {
       const el = add(quote, "span", "", word, { display: "inline-block", marginRight: "0.24em" });
