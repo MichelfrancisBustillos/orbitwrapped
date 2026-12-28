@@ -5,6 +5,7 @@ import { coverFolder } from "./covers.ts";
 import type { Links } from "./links.ts";
 import { log } from "./log.ts";
 import type { MusicStore } from "./music-store.ts";
+import { detailsOf, trackName, type Options } from "./options.ts";
 import { fetchReading } from "./reading.ts";
 import { isEmpty, tally } from "./tally.ts";
 import type { Renderer } from "./renderer.ts";
@@ -55,22 +56,26 @@ export class Runs {
     if (!link?.in_runs) return "They left admin runs.";
     const theme = await this.#themes.find(job.theme);
     if (!theme) return "The theme was removed.";
-    const music = await this.#music.path(job.music);
-    if (job.music && !music) return "The music was removed.";
+    const track = await this.#music.find(job.music);
+    if (job.music && !track) return "The music was removed.";
     const opened = await this.#links.open(link);
     if ("problem" in opened) return opened.problem;
     const { api } = opened;
     const sharedOnly = link.origin === "admin";
     const reading = await fetchReading(api, job.year, { highlights: !sharedOnly });
     const saved = this.#store.choices(job.user_id);
-    const totals = tally(reading, saved?.leftOut ?? { types: [], libraries: [] });
+    const leftOut = saved?.leftOut ?? { types: [], libraries: [] };
+    const totals = tally(reading, leftOut);
     if (isEmpty(totals)) return `They have no reading in ${job.year}, or left it all out.`;
     const name = saved?.name ?? reading.name;
-    const year = await composeYear(job.year, totals, { name, hiddenBooks: saved?.hiddenBooks ?? [], sharedOnly }, coverFolder(api, this.#coversDir));
+    const hiddenBooks = saved?.hiddenBooks ?? [];
+    const year = await composeYear(job.year, totals, { name, hiddenBooks, sharedOnly }, coverFolder(api, this.#coversDir));
+    const hiddenScenes = (saved?.hiddenScenes ?? []).filter((id) => theme.scenes.some((s) => s.id === id));
+    const options: Options = { theme: theme.name, music: track ? trackName(track) : null, details: detailsOf(reading, theme, hiddenScenes, hiddenBooks, leftOut) };
     const project = randomUUID();
     const dir = `${this.#projectsDir}/${project}`;
     try {
-      await buildVideo(year, this.#coversDir, dir, { theme, hiddenScenes: (saved?.hiddenScenes ?? []).filter((id) => theme.scenes.some((s) => s.id === id)), music });
+      await buildVideo(year, this.#coversDir, dir, { theme, hiddenScenes, music: track?.path ?? null });
     } catch (error) {
       rmSync(dir, { recursive: true, force: true });
       throw error;
@@ -80,7 +85,7 @@ export class Runs {
       rmSync(dir, { recursive: true, force: true });
       return "They left admin runs.";
     }
-    this.#store.queuePrepared(job.id, project, name);
+    this.#store.queuePrepared(job.id, project, name, JSON.stringify(options));
     this.#renderer.next();
     return null;
   }

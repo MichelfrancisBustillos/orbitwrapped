@@ -185,7 +185,7 @@ test("keeps added music apart from what comes with the app", async () => {
   const bundled = (await music.list()).map((t) => t.file);
   assert.deepEqual([...bundled].sort(), readdirSync("music").filter((file) => file !== "tracks.json").sort());
   assert.deepEqual(await music.add(bytes, details), { ...details, from: "added" });
-  assert.ok(readFileSync((await music.path("tone.mp3"))!).equals(bytes));
+  assert.ok(readFileSync(((await music.find("tone.mp3"))?.path)!).equals(bytes));
   for (const [changes, why] of [[{}, /already a track/], [{ file: "TONE.mp3" }, /already a track/], [{ file: "space-battle.m4a" }, /already a track/], [{ file: "../x.mp3" }, /file name/], [{ file: ".x.mp3" }, /file name/], [{ file: "x.exe" }, /file name/], [{ file: "x.mp3", title: " " }, /title/], [{ file: "x.mp3", artist: "a".repeat(201) }, /200 characters/]] as const) await assert.rejects(music.add(bytes, { ...details, ...changes }), why);
   await assert.rejects(music.add(Buffer.from("not audio"), { ...details, file: "x.mp3" }), /must be an MP3/);
   await assert.rejects(music.add(Buffer.alloc(26 * 1024 ** 2), { ...details, file: "x.mp3" }), /up to 25 MB/);
@@ -197,14 +197,14 @@ test("keeps added music apart from what comes with the app", async () => {
   symlinkSync(`${dir}/tone.mp3`, `${home}/music/link.mp3`);
   assert.deepEqual((await music.list()).slice(bundled.length).map((t) => [t.file, t.title, t.artist, t.from]), [["tone.mp3", "Tone", "Someone", "added"], ["Über Song.mp3", "Über Song", "", "added"]]);
   assert.deepEqual((await music.problems()).map((p) => p.file), ["bad.mp3", "space-battle.m4a"]);
-  assert.equal(await music.path("space-battle.m4a"), "music/space-battle.m4a");
-  for (const file of ["../package.json", "tracks.json", null, undefined, "bad.mp3"]) assert.equal(await music.path(file), null);
+  assert.equal((await music.find("space-battle.m4a"))?.path, "music/space-battle.m4a");
+  for (const file of ["../package.json", "tracks.json", null, undefined, "bad.mp3"]) assert.equal((await music.find(file))?.path, undefined);
 
   await assert.rejects(music.remove("space-battle.m4a"), /can't be removed/);
   await assert.rejects(music.remove("../themes"), /part of a theme/);
   await assert.rejects(music.remove("tracks.json"), /isn't there/);
   await music.remove("tone.mp3");
-  assert.deepEqual([JSON.parse(readFileSync(`${home}/music/tracks.json`, "utf8")), await music.path("tone.mp3")], [[], null]);
+  assert.deepEqual([JSON.parse(readFileSync(`${home}/music/tracks.json`, "utf8")), (await music.find("tone.mp3"))?.path], [[], undefined]);
   // A list someone got wrong is reported, and never overwritten.
   writeFileSync(`${home}/music/tracks.json`, "[{");
   assert.ok((await music.problems()).some((p) => p.file === "tracks.json"));
@@ -217,7 +217,7 @@ test("keeps added music apart from what comes with the app", async () => {
   assert.deepEqual([recommended(neon, list), recommended({ ...neon, music: "space-battle.m4a" }, list), recommended({ ...neon, music: "gone.mp3" }, list), recommended({ ...neon, music: null }, list)], ["neon/pulse.mp3", "space-battle.m4a", null, null]);
   await assert.rejects(music.remove("neon/pulse.mp3"), /part of a theme/);
   await themes.remove("neon");
-  assert.equal(await music.path("neon/pulse.mp3"), null);
+  assert.equal((await music.find("neon/pulse.mp3"))?.path, undefined);
   await refuses(themes, zip(theme({}, [{ path: "music/pulse.mp3", data: "not audio" }])), /must be an MP3/);
 });
 

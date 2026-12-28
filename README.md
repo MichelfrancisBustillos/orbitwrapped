@@ -107,6 +107,7 @@ Settings go in `.env`. Admins can also change most of them in the [admin console
 | `OIDC_SCOPES` | none | ✓ | What to ask the provider for, separated by spaces. Empty asks for what is usually needed. |
 | `BOOKORBIT_ADMIN_KEY` | none | ✓ | Lets people make a video without a key of their own. See [Without API keys](#without-api-keys). |
 | `SHARING` | `true` | ✓ | `false` removes the Share button and stops new share links. Links people already made work until they end. |
+| `SHARED_DOWNLOADS` | `true` | ✓ | `false` hides "Download video" on every shared page, also for links people already made. |
 | `KEEP_DAYS` | `30` | ✓ | How many days videos, share links, uploaded music, collected reading and log entries are kept, from 1 to 365. |
 | `LOG_LEVEL` | `info` | ✓ | How much to log: `error`, `warn`, `info` or `debug`. See [Logs](#logs). |
 | `GPU` | `false` | ✓ | `true` creates videos on a graphics card that the container has been given. |
@@ -173,11 +174,13 @@ Select **Share** next to a finished video. The device's own share sheet opens, a
 What gets shared depends on the video:
 
 - **The video itself**, for your newest video once the page has loaded it in the background. The page says so next to the button. That needs HTTPS, a browser that can pass on videos (Firefox can't), and a video of up to 50 MB. In data-saver mode nothing is loaded ahead.
-- **A link** in all other cases. Anyone who has it can watch and download the video until it is deleted or you turn the link off. People can only open it if they can reach your `PUBLIC_URL`. Without a share sheet, the link is copied instead.
+- **A link** in all other cases. Anyone who has it can watch the video, and download it unless you [hide that](#hide-download), until it is deleted or you turn the link off. People can only open it if they can reach your `PUBLIC_URL`. Without a share sheet, the link is copied instead.
+
+<a id="hide-download"></a>To keep the **Download video** button off the shared page, tick **Hide the Download button on the shared page** under the video. It works at once, also for a link you already sent. An admin can hide it for everyone. This is no copy protection: a browser has to receive the video to play it, so someone determined can still save it.
 
 Good to know:
 
-- An admin can turn sharing off for everyone. **Download** always works.
+- An admin can turn sharing off for everyone. Downloading your own video always works.
 - Which apps are offered is up to the device and the apps.
 - Once a video is posted, OrbitWrapped can't take it back.
 - If you uploaded your own music, the app you post to may mute or block the video because of its copyright. The included tracks are free to use.
@@ -444,9 +447,10 @@ Anyone can still add their own key on their page to get everything.
 - **The admin key**, if you set one, is only used to look up the person signing in, read what they share, and fetch the authors and covers of those books.
 - **Admins can see who has signed in**: name, username, first and last sign-in, and whether they created and exported a video. That list is kept until you delete the data. It never holds titles, reading data or keys.
 - **Hidden books** are never named or shown, and don't count toward top authors. They still count in totals such as books finished and hours.
+- **Admins see the options of videos from admin runs**: theme, music, name, hidden scenes and left-out types. For other people's hidden books and left-out libraries they only see how many.
 - **Admins also see a [log](#logs)** of what people do here, such as signing in, creating, sharing or deleting a video.
-- **Videos, share links, uploaded music, collected reading and log entries** are deleted after 30 days, or the number an admin sets, and previews after about a day. The name, hidden books, hidden scenes, and left-out types and libraries someone last chose are kept.
-- **Share links** let anyone who has them watch and download. Pages ask search engines not to list them. The owner can turn a link off at any time. Apps where someone pastes a link show the name in the video and the year, and may keep showing them after the link ends.
+- **Videos, share links, uploaded music, collected reading and log entries** are deleted after 30 days, or the number an admin sets, and previews after about a day. The name, hidden books, hidden scenes, and left-out types and libraries someone last chose are kept. Each video also keeps the names of what was chosen for it, for its owner to see, until it is deleted.
+- **Share links** let anyone who has them watch, and download unless that is hidden. Pages ask search engines not to list them. The owner can turn a link off at any time. Apps where someone pastes a link show the name in the video and the year, and may keep showing them after the link ends.
 - **Outside connections** go only to your BookOrbit server and, if you use them, your sign-in provider and the servers people bring. Rendering happens inside the container, without network access.
 
 Everything is stored in the `data` volume, except added themes and music, which stay in their folders. `docker compose down` keeps the volume, and `docker compose down -v` deletes it for good.

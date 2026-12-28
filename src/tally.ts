@@ -1,7 +1,13 @@
-import type { Book, BookType, Read, Reading } from "./reading.ts";
+import { TYPES, type Book, type BookType, type Read, type Reading } from "./reading.ts";
 
 /** Book types and libraries that shouldn't count at all. */
 export type LeftOut = { types: BookType[]; libraries: number[] };
+/** What of a year can be left out: the book types and libraries in it. */
+export function offered(reading: Reading) {
+  const found = new Set([...reading.spells, ...reading.reads].map((r) => r.type));
+  return { types: TYPES.filter((t) => found.has(t)), libraries: reading.libraries };
+}
+
 export type TimedBook = Book & { seconds: number; listeningSeconds: number };
 
 /** A year's totals. */

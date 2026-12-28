@@ -130,6 +130,40 @@ test("turning sharing off keeps the links there are and allows no new ones", asy
   await restart({ ADMINS: "alex" });
 });
 
+test("hides the download of shared videos, for one or for all", async () => {
+  const [admin, reader] = [await signIn("alex-key"), await signIn("bo-key")];
+  await change(admin, { SHARING: null });
+  const { id } = await makeVideo(admin);
+  const share = `/api/videos/${id}/share`;
+  const page = async (path: string) => {
+    const { body } = await call("GET", path);
+    return [/Download video/.test(body), /nodownload/.test(body), (await call("GET", `${path}/video?download`)).status, (await call("GET", `${path}/video`)).status];
+  };
+  const link = async () => new URL((await call("POST", share, admin)).body.share.url).pathname;
+  const [shown, hidden] = [[true, false, 200, 200], [false, true, 403, 200]];
+  const first = await link();
+  assert.deepEqual(await page(first), shown);
+  assert.equal((await call("PUT", share, reader, { hideDownload: true })).status, 404);
+  assert.equal((await call("PUT", share, admin, { hideDownload: "yes" })).status, 400);
+  assert.equal((await call("PUT", share, admin, { hideDownload: true })).status, 200);
+  assert.deepEqual(await page(first), hidden);
+  // A new link to the same video stays that way, and the owner can always download.
+  const second = await link();
+  assert.deepEqual(await page(second), hidden);
+  assert.equal((await call("GET", `/api/videos/${id}/file?download`, admin)).status, 200);
+  await call("PUT", share, admin, { hideDownload: false });
+  assert.deepEqual(await page(second), shown);
+
+  assert.equal((await change(admin, { SHARED_DOWNLOADS: "false" })).status, 200);
+  assert.deepEqual(await page(second), hidden);
+  assert.equal((await call("GET", "/api/overview", admin)).body.sharedDownloads, false);
+  await restart({ ADMINS: "alex", SHARED_DOWNLOADS: "true" });
+  assert.deepEqual(await page(second), shown);
+  await restart({ ADMINS: "alex" });
+  assert.deepEqual(await page(second), hidden);
+  await change(await signIn("alex-key"), { SHARED_DOWNLOADS: null });
+});
+
 test("keeps videos and their links for as long as an admin says", async () => {
   const admin = await signIn("alex-key");
   assert.equal((await change(admin, { SHARING: null, KEEP_DAYS: "90" })).status, 200);

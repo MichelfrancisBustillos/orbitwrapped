@@ -22,6 +22,7 @@ const day = (time) => new Date(time).toLocaleDateString(undefined, { month: "lon
 /** The track that suits the chosen theme best. A theme from someone else may not name one. */
 const recommendedTrack = () => info.themes.find((t) => t.id === $("#theme").value).music;
 const trackOption = (t) => el("option", { value: t.file, textContent: `${t.title}${t.artist ? `, by ${t.artist}` : ""}${t.file === recommendedTrack() ? " (Recommended)" : ""}` });
+const TYPE_NAMES = { ebook: "Ebooks", audiobook: "Audiobooks", comic: "Comics", magazine: "Magazines" };
 const isActive = (video) => !["done", "failed"].includes(video.status);
 
 /** Whether this browser can hand a video to other apps. Only on https and localhost, and not in Firefox. */
@@ -93,6 +94,28 @@ async function share(video, path, reload) {
   }
 }
 
+/** Videos whose "More info" is open, because a list that is redrawn starts over. */
+const openInfo = new Set();
+const pairs = (className, entries) => el("dl", { className }, ...entries.map(([label, value]) => el("div", {}, el("dt", { textContent: label }), el("dd", { textContent: value }))));
+
+/** The theme and music of a video, and everything else that was chosen under "More info". Admins only get the number of someone else's hidden books and left-out libraries. */
+function optionRows({ id, name, nameInVideo = name, options }) {
+  if (!options) return [];
+  const { theme, music, details } = options;
+  const rows = [pairs("look", [["Theme", theme], ["Music", music ?? "No music"]])];
+  if (!details) return rows;
+  const list = (value) => (Array.isArray(value) ? value.join(", ") : String(value || "")) || "None";
+  const { hiddenScenes, hiddenBooks, leftOut } = details;
+  const info = el("details", { open: openInfo.has(id) }, el("summary", { textContent: "More info" }), pairs("info", [
+    ["Name in the video", nameInVideo],
+    ["Hidden scenes", list(hiddenScenes)],
+    ["Hidden books", list(hiddenBooks)],
+    ...(leftOut ? [["Left-out book types", list(leftOut.types.map((type) => TYPE_NAMES[type]))], ["Left-out libraries", list(leftOut.libraries)]] : []),
+  ]));
+  info.addEventListener("toggle", () => (info.open ? openInfo.add(id) : openInfo.delete(id)));
+  return [...rows, info];
+}
+
 /** One video with its progress and buttons. `reload` runs after a change. */
 function videoRow(video, reload) {
   const row = el("li"), path = `/api/videos/${video.id}`, error = el("p", { className: "error", role: "alert" });
@@ -109,7 +132,7 @@ function videoRow(video, reload) {
     if (confirm(question)) await change("DELETE")();
   });
   const text = (textContent) => el("small", { textContent });
-  row.append(el("strong", { textContent: `${video.name}, ${video.year}` }));
+  row.append(el("strong", { textContent: `${video.name}, ${video.year}` }), ...optionRows(video));
   if (video.status === "preparing") {
     row.append(text("Waiting to collect their reading"), remove("Cancel", "Cancel this video?"));
   } else if (video.status === "queued") {
@@ -134,13 +157,24 @@ function videoRow(video, reload) {
       ),
       ...(own ? [el("small", { id: `share-${video.id}`, role: "status", textContent: shareNotes.get(video.id) ?? (canSendFile(video) ? FILE_NOTE : "") })] : []),
     );
+    if (info.sharedDownloads && (info.sharing || video.share)) {
+      const box = el("input", { type: "checkbox", checked: video.hideDownload });
+      box.addEventListener("change", () => {
+        box.disabled = true;
+        api("PUT", `${path}/share`, { hideDownload: box.checked }).then(reload).catch((problem) => {
+          Object.assign(box, { checked: !box.checked, disabled: false });
+          error.textContent = problem.message;
+        });
+      });
+      row.append(el("label", { className: "check" }, box, el("span", { textContent: "Hide the Download button on the shared page" })));
+    }
     if (video.share) {
       const link = el("input", { id: `link-${video.id}`, value: video.share.url, readOnly: true, ariaLabel: "Share link" });
       link.addEventListener("focus", () => link.select());
       row.append(el("div", { className: "link" }, link, button("Copy", async (node) => {
         await copy(link.value, link);
         node.textContent = "Copied";
-      })), text(`Anyone with this link can watch and download, until ${day(video.share.expiresAt)}.`));
+      })), text(`Anyone with this link can watch${info.sharedDownloads && !video.hideDownload ? " and download" : ""}, until ${day(video.share.expiresAt)}.`));
     }
   }
   row.append(error);

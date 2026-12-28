@@ -20,7 +20,8 @@ import { Links, refusedKey } from "./links.ts";
 import { LEVELS, log } from "./log.ts";
 import { DEFAULT_TRACK, MusicStore, recommended } from "./music-store.ts";
 import { checkMusic, MAX_MUSIC, MusicError } from "./music.ts";
-import { TYPES, type Reading } from "./reading.ts";
+import { detailsOf, trackName, withoutNames, type Options } from "./options.ts";
+import { TYPES } from "./reading.ts";
 import { Readings } from "./readings.ts";
 import { Renderer } from "./renderer.ts";
 import { Runs } from "./runs.ts";
@@ -30,7 +31,7 @@ import { sharePage } from "./share-page.ts";
 import { readChanges, SettingError, Settings, type Current } from "./settings.ts";
 import { Sso, type Identity } from "./sso.ts";
 import { Store, type Job } from "./store.ts";
-import { isEmpty, tally, type LeftOut } from "./tally.ts";
+import { isEmpty, offered, tally, type LeftOut } from "./tally.ts";
 import { MAX_THEME_ZIP, ThemeError, ThemeStore } from "./theme-store.ts";
 import { buildVideo } from "./video.ts";
 import type { Year } from "./year.ts";
@@ -96,7 +97,7 @@ const runs = links && new Runs(store, links, renderer, themes, music, folders.pr
 /** People who proved who they are but have no working key saved yet. */
 const linking = new Map<string, { subject: string; name: string; sso: SsoProof; expiresAt: number }>();
 /** Previews built since the app started. */
-const projects = new Map<string, { userId: number; year: number; name: string }>();
+const projects = new Map<string, { userId: number; year: number; name: string; options: Options }>();
 
 const headers = {
   // Scenes set styles from script, which counts as inline.
@@ -382,18 +383,13 @@ async function overview({ res, session }: SignedIn) {
     upload: store.upload(session.user.id)?.name ?? null,
     keepDays: now.keepDays,
     sharing: now.sharing,
+    sharedDownloads: now.sharedDownloads,
     // Someone whose admin rights have to be confirmed gets the link too, because opening it does that.
     admin: (await admins.standing(session)) !== "no",
     // Null when they can't be in admin runs.
     runs: links && !session.guest && !session.shared ? { joined: link?.in_runs === 1, addedByAdmin: link?.origin === "admin" } : null,
     sso: link?.subject && sso ? sso.name : null,
   });
-}
-
-/** What of a year can be left out: the book types and libraries in it. */
-function offered(reading: Reading) {
-  const found = new Set([...reading.spells, ...reading.reads].map((r) => r.type));
-  return { types: TYPES.filter((t) => found.has(t)), libraries: reading.libraries };
 }
 
 const NOTHING: LeftOut = { types: [], libraries: [] };
@@ -441,6 +437,14 @@ function dropOldPreviews(userId: number) {
   }
 }
 
+/** A track everyone can choose, or null for no music. */
+async function findTrack(file: unknown) {
+  if (file === null) return null;
+  const track = await music.find(file);
+  if (!track) throw new HttpError(400, "Choose the music again.");
+  return { path: track.path, name: trackName(track) };
+}
+
 async function createPreview(context: SignedIn) {
   const { req, res, session } = context;
   allowGuest(context, "previews", GUEST_PREVIEWS, HOUR_MS);
@@ -458,8 +462,8 @@ async function createPreview(context: SignedIn) {
   const libraries = list(body.leftOutLibraries, "number");
   const { user, api } = session;
 
-  const track = body.music === "upload" && store.upload(user.id) ? folders.upload(user.id) : await music.path(body.music);
-  if (body.music !== null && !track) throw new HttpError(400, "Choose the music again.");
+  const upload = body.music === "upload" ? store.upload(user.id) : undefined;
+  const track = upload ? { path: folders.upload(user.id), name: upload.name } : await findTrack(body.music);
 
   const result = readings.get(session, year);
   if (result.state !== "ready") throw new HttpError(409, "Your reading is still loading. Try again in a moment.");
@@ -472,12 +476,13 @@ async function createPreview(context: SignedIn) {
   const elsewhere = (saved?.hiddenBooks ?? []).filter((id) => !listed.has(id));
   const allHidden = [...new Set([...elsewhere, ...hiddenBooks])];
   let data: Year;
+  let leftOut = saved?.leftOut ?? NOTHING;
   if ("shared" in reading) {
     if (hasNothing(reading)) throw new HttpError(400, `BookOrbit has no reading from ${year}.`);
-    store.setChoices(user.id, { name, hiddenBooks: allHidden, hiddenScenes, leftOut: saved?.leftOut ?? NOTHING });
+    store.setChoices(user.id, { name, hiddenBooks: allHidden, hiddenScenes, leftOut });
     data = await composeInsights(reading, { name, hiddenBooks }, cover);
   } else {
-    const leftOut = keepLeftOut(offered(reading), { types, libraries }, saved?.leftOut);
+    leftOut = keepLeftOut(offered(reading), { types, libraries }, saved?.leftOut);
     const totals = tally(reading, leftOut);
     if (isEmpty(totals)) throw new HttpError(400, "Nothing is left to show. Leave out less.");
     store.setChoices(user.id, { name, hiddenBooks: allHidden, hiddenScenes, leftOut });
@@ -486,8 +491,8 @@ async function createPreview(context: SignedIn) {
   const id = randomUUID();
   const dir = `${folders.projects}/${id}`;
   try {
-    const video = await buildVideo(data, covers, dir, { theme, hiddenScenes, music: track });
-    projects.set(id, { userId: user.id, year, name });
+    const video = await buildVideo(data, covers, dir, { theme, hiddenScenes, music: track?.path ?? null });
+    projects.set(id, { userId: user.id, year, name, options: { theme: theme.name, music: track?.name ?? null, details: detailsOf(reading, theme, hiddenScenes, hiddenBooks, leftOut) } });
     dropOldPreviews(user.id);
     sendJson(res, 201, { id, ...video });
   } catch (error) {
@@ -529,12 +534,15 @@ async function uploadMusic(context: SignedIn) {
   sendJson(res, 201, { name });
 }
 
-function describe(job: Job, line: Job[]) {
+function describe(job: Job, line: Job[], viewer: User) {
   const share = store.jobShare(job.id);
+  // Null for videos from before this app kept it.
+  const options = job.options ? (JSON.parse(job.options) as Options) : null;
   return {
     id: job.id,
     year: job.year,
     name: job.name,
+    options: options && (job.user_id === viewer.id ? options : withoutNames(options)),
     inRun: job.in_run === 1,
     status: job.status,
     progress: job.progress,
@@ -542,12 +550,13 @@ function describe(job: Job, line: Job[]) {
     deletedAt: job.finished_at && job.finished_at + now.keepDays * DAY_MS,
     size: job.status === "done" ? (statSync(folders.video(job.id), { throwIfNoEntry: false })?.size ?? null) : null,
     share: share ? { url: `${config.publicUrl}/s/${share.token}`, expiresAt: share.expires_at } : null,
+    hideDownload: job.hide_download === 1,
   };
 }
 
 function listVideos({ res, session }: SignedIn) {
   const line = store.activeJobs();
-  sendJson(res, 200, store.userJobs(session.user.id).map((job) => describe(job, line)));
+  sendJson(res, 200, store.userJobs(session.user.id).map((job) => describe(job, line, session.user)));
 }
 
 async function createVideo(context: SignedIn) {
@@ -562,7 +571,7 @@ async function createVideo(context: SignedIn) {
     allowGuest(context, "videos", GUEST_VIDEOS, DAY_MS);
   }
   const id = randomUUID();
-  store.addJob({ id, user_id: session.user.id, year: found.year, name: found.name, project: project as string });
+  store.addJob({ id, user_id: session.user.id, year: found.year, name: found.name, options: JSON.stringify(found.options), project: project as string });
   log.info(`${who(session)} asked for a ${found.year} video`);
   renderer.next();
   sendJson(res, 201, { id });
@@ -605,7 +614,17 @@ async function shareVideo(context: SignedIn) {
   // The link ends when the video is deleted.
   store.setShare({ token: randomBytes(24).toString("base64url"), job_id: job.id, expires_at: job.finished_at! + now.keepDays * DAY_MS });
   noteExport(context, job, "created a share link for");
-  sendJson(context.res, 201, describe(job, []));
+  sendJson(context.res, 201, describe(job, [], context.session.user));
+}
+
+/** Applies to a link that is already out, too. */
+async function changeSharedPage(context: SignedIn) {
+  const job = await ownVideo(context);
+  const { hideDownload } = await readJson(context.req);
+  if (typeof hideDownload !== "boolean") throw new HttpError(400, "That request could not be read.");
+  store.setHideDownload(job.id, hideDownload);
+  log.info(`${who(context.session)} ${hideDownload ? "hid" : "showed"} Download on the shared page of ${whose(context.session, job)}`);
+  sendJson(context.res, 200, {});
 }
 
 async function unshareVideo(context: SignedIn) {
@@ -634,20 +653,21 @@ function unlink(context: SignedIn) {
   signOut(context);
 }
 
-async function adminOverview({ res }: SignedIn) {
+async function adminOverview({ res, session }: SignedIn) {
   const line = store.activeJobs();
   const thisYear = new Date().getFullYear();
   sendJson(res, 200, {
     // Runs use saved keys, so there are none without a secret to encrypt those.
     runs: links !== null,
     sharing: now.sharing,
+    sharedDownloads: now.sharedDownloads,
     years: Array.from({ length: RUN_YEARS }, (_, i) => thisYear - i),
     ...(await catalog()),
     people: store.linksInRuns().map((l) => ({ id: l.user_id, name: l.user_name, username: l.username, addedByAdmin: l.origin === "admin", problem: l.problem })),
     videos: store.runJobs().map((job) => {
-      const { share, ...video } = describe(job, line);
+      const { share, ...video } = describe(job, line, session.user);
       const visible = job.admin_visible === 1;
-      return { ...video, name: job.person, problem: job.problem, visible, share: visible ? share : null };
+      return { ...video, name: job.person, nameInVideo: job.name, problem: job.problem, visible, share: visible ? share : null };
     }),
   });
 }
@@ -711,13 +731,15 @@ function removePerson({ res, params, session }: SignedIn) {
 async function startRun({ req, res, session }: SignedIn) {
   const body = await readJson(req);
   const year = checkYear(integer(body.year, "year"));
-  if (!(await themes.find(body.theme))) throw new HttpError(400, "Choose a theme.");
-  if (body.music !== null && !(await music.path(body.music))) throw new HttpError(400, "Choose the music again.");
+  const theme = await themes.find(body.theme);
+  if (!theme) throw new HttpError(400, "Choose a theme.");
+  const track = await findTrack(body.music);
+  const options: Options = { theme: theme.name, music: track?.name ?? null, details: null };
   const wanted = new Set(list(body.people, "number"));
   const waiting = new Set(store.runJobs().filter((job) => job.year === year && !job.finished_at).map((job) => job.user_id));
   const people = store.linksInRuns().filter((l) => wanted.has(l.user_id) && !waiting.has(l.user_id));
   if (!people.length) throw new HttpError(409, "Choose at least one person who isn't already waiting for a video of that year.");
-  for (const link of people) store.addRunJob({ id: randomUUID(), user_id: link.user_id, year, person: link.user_name, theme: body.theme as string, music: body.music as string | null, admin_visible: link.origin === "admin" ? 1 : 0 });
+  for (const link of people) store.addRunJob({ id: randomUUID(), user_id: link.user_id, year, person: link.user_name, theme: theme.id, music: body.music as string | null, options: JSON.stringify(options), admin_visible: link.origin === "admin" ? 1 : 0 });
   log.info(`${who(session)} started a run of ${people.length} for ${year}`);
   void runs!.next();
   sendJson(res, 201, { videos: people.length });
@@ -790,10 +812,12 @@ function shared(token: string): Job {
   if (!job) throw new HttpError(404, "This link has expired or was turned off.");
   return job;
 }
+const canDownload = (job: Job) => now.sharedDownloads && job.hide_download === 0;
 function showShared({ res, params }: Context) {
   let page: { status: number; html: string };
   try {
-    page = { status: 200, html: sharePage(params[0]!, shared(params[0]!)) };
+    const job = shared(params[0]!);
+    page = { status: 200, html: sharePage(params[0]!, job, canDownload(job)) };
   } catch (error) {
     if (!(error instanceof HttpError)) throw error;
     page = { status: error.status, html: sharePage(null, null) };
@@ -802,7 +826,9 @@ function showShared({ res, params }: Context) {
 }
 function sharedFile({ req, res, url, params }: Context) {
   const job = shared(params[0]!);
-  sendFile(req, res, folders.video(job.id), { "cache-control": "private, no-store", ...(url.searchParams.has("download") ? downloadHeader(job) : {}) });
+  const download = url.searchParams.has("download");
+  if (download && !canDownload(job)) throw new HttpError(403, "This video can only be watched here.");
+  sendFile(req, res, folders.video(job.id), { "cache-control": "private, no-store", ...(download ? downloadHeader(job) : {}) });
 }
 
 const signedIn = (handler: (context: SignedIn) => unknown) => async (context: Context) => {
@@ -887,6 +913,7 @@ const routes: [method: string, path: RegExp, handler: (context: Context) => unkn
     ["DELETE", `/api/videos/${ID}`, signedIn(deleteVideo)],
     ["GET", `/api/videos/${ID}/file`, signedIn(videoFile)],
     ["POST", `/api/videos/${ID}/share`, signedIn(shareVideo)],
+    ["PUT", `/api/videos/${ID}/share`, signedIn(changeSharedPage)],
     ["DELETE", `/api/videos/${ID}/share`, signedIn(unshareVideo)],
     ["GET", `/s/${TOKEN}`, showShared],
     ["GET", `/s/${TOKEN}/video`, sharedFile],

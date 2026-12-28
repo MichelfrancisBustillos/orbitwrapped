@@ -119,7 +119,6 @@ function fillScenes(hidden) {
   const { scenes } = chosenTheme();
   $("#scenes").replaceChildren(...scenes.map((s) => el("label", { className: "check" }, el("input", { type: "checkbox", value: s.id, checked: !hidden.includes(s.id) }), el("span", { textContent: s.title }))));
 }
-const TYPE_NAMES = { ebook: "Ebooks", audiobook: "Audiobooks", comic: "Comics", magazine: "Magazines" };
 /** A list with a single entry is no choice, unless that entry is already left out. */
 function fillLeftOut({ types, libraries, leftOut }) {
   const fill = (list, entries, chosen) => {

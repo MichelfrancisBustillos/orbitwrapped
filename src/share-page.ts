@@ -3,13 +3,13 @@ import type { Job } from "./store.ts";
 
 const escape = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-/** The public page behind a share link, or the page shown when a link no longer works. */
-export function sharePage(token: string | null, job: Job | null): string {
+/** The public page behind a share link, with or without a way to download the video, or the page shown when a link no longer works. */
+export function sharePage(token: string | null, job: Job | null, download = false): string {
   const title = job ? `${escape(job.name)}’s ${job.year} in books` : "This link no longer works";
   const body = job
     ? `<h1>${title}</h1>
-<video src="/s/${token}/video" controls playsinline preload="metadata"></video>
-<a class="button" href="/s/${token}/video?download">Download video</a>`
+<video src="/s/${token}/video" controls${download ? "" : ` controlslist="nodownload"`} playsinline preload="metadata"></video>${download ? `
+<a class="button" href="/s/${token}/video?download">Download video</a>` : ""}`
     : `<h1>${title}</h1><p>It expired, or its owner turned it off.</p>`;
   // What chat and social apps show when someone pastes the link. They may keep it after the link ends, so it only holds the title.
   const preview = job

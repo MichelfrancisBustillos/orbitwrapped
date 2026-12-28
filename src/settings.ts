@@ -6,6 +6,7 @@ import type { Store } from "./store.ts";
 /** Everything an admin can change while the app runs. Each has the name of the environment variable that overrides it. */
 export const SETTINGS = {
   SHARING: { kind: "switch", fallback: "true" },
+  SHARED_DOWNLOADS: { kind: "switch", fallback: "true" },
   KEEP_DAYS: { kind: "text", fallback: "30" },
   ADMINS: { kind: "text", fallback: null },
   OIDC_ISSUER: { kind: "text", fallback: null },
@@ -35,6 +36,8 @@ export class SettingError extends Error {}
 
 export type Current = {
   sharing: boolean;
+  /** Whether pages behind share links may offer the video as a download. */
+  sharedDownloads: boolean;
   /** How long videos, links, uploads and collected reading are kept. */
   keepDays: number;
   /** BookOrbit usernames, spelled exactly as there. */
@@ -69,6 +72,7 @@ function read(values: Values, canSaveKeys: boolean): Current {
   }
   return {
     sharing: on("SHARING"),
+    sharedDownloads: on("SHARED_DOWNLOADS"),
     keepDays,
     admins: (values.ADMINS ?? "").split(",").map((name) => name.trim()).filter(Boolean),
     sso: issuer && clientId ? { issuer, clientId, clientSecret: values.OIDC_CLIENT_SECRET, name: values.OIDC_NAME!, scopes: values.OIDC_SCOPES, usernameClaim: values.OIDC_USERNAME_CLAIM!, adminGroup: values.OIDC_ADMIN_GROUP, groupsClaim: values.OIDC_GROUPS_CLAIM! } : null,

@@ -168,6 +168,7 @@ test("creates, shares and deletes a video", async () => {
   assert.equal((await call("GET", `/api/videos/${id}/file`, cookie)).status, 404);
   execFileSync("rm", [`${dir}/hold`]);
   await videoWith(cookie, "done");
+  assert.deepEqual((await call("GET", "/api/videos", cookie)).body[0].options, { theme: "Cosmic", music: null, details: { hiddenScenes: [], hiddenBooks: [], leftOut: { types: [], libraries: [] } } });
 
   const part = await call("GET", `/api/videos/${id}/file`, cookie, undefined, { range: "bytes=2-4" });
   assert.deepEqual([part.status, part.body, part.headers.get("content-range")], [206, "234", "bytes 2-4/10"]);
@@ -243,6 +244,9 @@ test("offers themes and music added by hand, and keeps its secrets from their vi
   assert.match(env, /^PATH=/m);
   assert.doesNotMatch(env, /a-test-secret|test-client-secret/);
   execFileSync("rm", [`${dir}/themes/neon.zip`, `${dir}/music/tone.mp3`]);
+  // The video still says what it was made with.
+  const { options } = (await call("GET", "/api/videos", cookie)).body.find((v: any) => v.id === id);
+  assert.deepEqual([options.theme, options.music], ["Neon", "tone"]);
   assert.equal((await call("POST", "/api/previews", cookie, { ...choices, theme: "neon" })).status, 400);
   assert.equal((await call("POST", "/api/previews", cookie, { ...choices, music: "tone.mp3" })).status, 400);
 });
@@ -305,6 +309,10 @@ test("lets only admins run videos, for people who agreed", async () => {
 
   assert.equal((await call("GET", `/api/videos/${boVideo.id}/file`, admin)).status, 200);
   assert.deepEqual([cyVideo.visible, cyVideo.share], [false, null]);
+  // Admins see what was chosen, but not which book someone hid. That person does.
+  assert.deepEqual([cyVideo.nameInVideo, cyVideo.options.theme, cyVideo.options.music, cyVideo.options.details.hiddenBooks], ["Captain Cy", "Bold", null, 1]);
+  assert.doesNotMatch(JSON.stringify((await call("GET", "/api/admin", admin)).body), /Salt Meridian/);
+  assert.deepEqual((await call("GET", "/api/videos", cy)).body.find((v: any) => v.id === cyVideo.id).options.details.hiddenBooks, ["The Salt Meridian"]);
   for (const [method, path] of [["GET", "/file"], ["POST", "/share"], ["DELETE", ""]] as const) assert.equal((await call(method, `/api/videos/${cyVideo.id}${path}`, admin)).status, 404);
   assert.equal((await call("GET", `/api/videos/${cyVideo.id}/file`, cy)).status, 200);
   assert.ok((await call("GET", "/api/videos", bo)).body.some((v: any) => v.id === boVideo.id && v.inRun));

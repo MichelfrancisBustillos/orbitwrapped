@@ -37,6 +37,8 @@ services:
       # Optional. "false" stops new share links. The number of days that videos and their links are kept, 30 if empty.
       SHARING: ${SHARING:-}
       KEEP_DAYS: ${KEEP_DAYS:-}
+      # Optional. "false" hides "Download video" on every shared page.
+      SHARED_DOWNLOADS: ${SHARED_DOWNLOADS:-}
       # Optional. How much to log: error, warn, info or debug. "info" if empty.
       LOG_LEVEL: ${LOG_LEVEL:-}
       # Optional. "true" creates videos on a graphics card. compose.gpu.yaml sets it, and gives the container the card.

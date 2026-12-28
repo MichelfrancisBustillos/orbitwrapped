@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import type { LeftOut } from "./tally.ts";
 
 export type JobStatus = "preparing" | "queued" | "rendering" | "done" | "failed";
-export type Job = { id: string; user_id: number; year: number; name: string; status: JobStatus; progress: number; attempts: number; project: string; created_at: number; finished_at: number | null } & RunJob;
+export type Job = { id: string; user_id: number; year: number; name: string; status: JobStatus; progress: number; attempts: number; project: string; options: string | null; hide_download: number; created_at: number; finished_at: number | null } & RunJob;
 /** Set for videos of admin runs. `admin_visible` lets admins watch and share it, for people an admin added. */
 type RunJob = { in_run: number; person: string; theme: string | null; music: string | null; problem: string | null; admin_visible: number };
 export type LogEntry = { id: number; at: number; level: string; message: string };
@@ -21,7 +21,7 @@ const SCHEMA = `
     id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, year INTEGER NOT NULL, name TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'queued', progress INTEGER NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0,
     project TEXT NOT NULL, created_at INTEGER NOT NULL, finished_at INTEGER,
-    in_run INTEGER NOT NULL DEFAULT 0, person TEXT NOT NULL DEFAULT '', theme TEXT, music TEXT, problem TEXT, admin_visible INTEGER NOT NULL DEFAULT 0
+    in_run INTEGER NOT NULL DEFAULT 0, person TEXT NOT NULL DEFAULT '', theme TEXT, music TEXT, problem TEXT, admin_visible INTEGER NOT NULL DEFAULT 0, options TEXT, hide_download INTEGER NOT NULL DEFAULT 0
   );
   CREATE TABLE IF NOT EXISTS shares (
     token TEXT PRIMARY KEY, job_id TEXT NOT NULL UNIQUE REFERENCES jobs(id) ON DELETE CASCADE, expires_at INTEGER NOT NULL
@@ -53,6 +53,9 @@ export class Store {
   constructor(file: string) {
     this.#db = new DatabaseSync(file);
     this.#db.exec(SCHEMA);
+    // Databases from before 1.5.0 lack these.
+    const columns = this.#all<{ name: string }>("PRAGMA table_info(jobs)").map((column) => column.name);
+    for (const [name, type] of [["options", "TEXT"], ["hide_download", "INTEGER NOT NULL DEFAULT 0"]] as const) if (!columns.includes(name)) this.#db.exec(`ALTER TABLE jobs ADD COLUMN ${name} ${type}`);
   }
   #all<T>(sql: string, ...values: (string | number | null)[]): T[] {
     return this.#db.prepare(sql).all(...values) as T[];
@@ -91,19 +94,19 @@ export class Store {
   logEntries = (levels: readonly string[], most: number) => this.#all<LogEntry>(`SELECT * FROM log WHERE level IN (${levels.map(() => "?").join(", ")}) ORDER BY id DESC LIMIT ?`, ...levels, most);
   deleteLogBefore = (time: number) => this.#run("DELETE FROM log WHERE at < ?", time);
 
-  addJob(job: Pick<Job, "id" | "user_id" | "year" | "name" | "project">) {
-    this.#run("INSERT INTO jobs (id, user_id, year, name, project, created_at) VALUES (?, ?, ?, ?, ?, ?)", job.id, job.user_id, job.year, job.name, job.project, Date.now());
+  addJob(job: Pick<Job, "id" | "user_id" | "year" | "name" | "project" | "options">) {
+    this.#run("INSERT INTO jobs (id, user_id, year, name, project, options, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)", job.id, job.user_id, job.year, job.name, job.project, job.options, Date.now());
   }
   job = (id: string) => this.#all<Job>("SELECT * FROM jobs WHERE id = ?", id)[0];
   userJobs = (userId: number) => this.#all<Job>("SELECT * FROM jobs WHERE user_id = ? AND NOT (in_run AND status IN ('preparing', 'failed')) ORDER BY rowid DESC", userId);
   /** Waiting and running jobs, first in line first. Videos people ask for go before those of admin runs. */
   activeJobs = () => this.#all<Job>("SELECT * FROM jobs WHERE status IN ('rendering', 'queued') ORDER BY status = 'rendering' DESC, in_run, rowid");
-  addRunJob(job: Pick<Job, "id" | "user_id" | "year" | "person" | "theme" | "music" | "admin_visible">) {
-    this.#run("INSERT INTO jobs (id, user_id, year, name, person, theme, music, admin_visible, status, in_run, project, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'preparing', 1, '', ?)", job.id, job.user_id, job.year, job.person, job.person, job.theme, job.music, job.admin_visible, Date.now());
+  addRunJob(job: Pick<Job, "id" | "user_id" | "year" | "person" | "theme" | "music" | "options" | "admin_visible">) {
+    this.#run("INSERT INTO jobs (id, user_id, year, name, person, theme, music, options, admin_visible, status, in_run, project, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'preparing', 1, '', ?)", job.id, job.user_id, job.year, job.person, job.person, job.theme, job.music, job.options, job.admin_visible, Date.now());
   }
   runJobs = () => this.#all<Job>("SELECT * FROM jobs WHERE in_run ORDER BY rowid DESC");
   jobToPrepare = () => this.#all<Job>("SELECT * FROM jobs WHERE status = 'preparing' ORDER BY rowid LIMIT 1")[0];
-  queuePrepared = (id: string, project: string, name: string) => this.#run("UPDATE jobs SET status = 'queued', project = ?, name = ? WHERE id = ?", project, name, id);
+  queuePrepared = (id: string, project: string, name: string, options: string) => this.#run("UPDATE jobs SET status = 'queued', project = ?, name = ?, options = ? WHERE id = ?", project, name, options, id);
   failJob = (id: string, problem: string) => this.#run("UPDATE jobs SET status = 'failed', problem = ?, finished_at = ? WHERE id = ?", problem, Date.now(), id);
   hideFromAdmins = (userId: number) => this.#run("UPDATE jobs SET admin_visible = 0 WHERE user_id = ?", userId);
   jobsBefore = (time: number) => this.#all<Job>("SELECT * FROM jobs WHERE finished_at < ?", time);
@@ -117,6 +120,8 @@ export class Store {
   requeueJob = (id: string, attempts: number) => this.#run("UPDATE jobs SET status = 'queued', progress = 0, attempts = ? WHERE id = ?", attempts, id);
   deleteJob = (id: string) => this.#run("DELETE FROM jobs WHERE id = ?", id);
 
+  /** Kept with the video, so a new link to it is the same. */
+  setHideDownload = (jobId: string, hide: boolean) => this.#run("UPDATE jobs SET hide_download = ? WHERE id = ?", hide ? 1 : 0, jobId);
   setShare = (share: Share) => this.#run("INSERT OR REPLACE INTO shares (token, job_id, expires_at) VALUES (?, ?, ?)", share.token, share.job_id, share.expires_at);
   share = (token: string) => this.#all<Share>("SELECT * FROM shares WHERE token = ? AND expires_at > ?", token, Date.now())[0];
   jobShare = (jobId: string) => this.#all<Share>("SELECT * FROM shares WHERE job_id = ? AND expires_at > ?", jobId, Date.now())[0];

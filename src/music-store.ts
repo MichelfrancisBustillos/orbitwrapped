@@ -52,8 +52,8 @@ export class MusicStore {
   list = async (): Promise<Track[]> => (await this.#all()).tracks.map(({ path, ...track }) => track);
   /** Added files that can't be used, and why. */
   problems = async (): Promise<Problem[]> => (await this.#all()).problems;
-  /** Where a track is, or null when there is none by that name. */
-  path = async (file: unknown): Promise<string | null> => (await this.#all()).tracks.find((t) => t.file === file)?.path ?? null;
+  /** A track and where it is. */
+  find = async (file: unknown): Promise<Found | undefined> => (await this.#all()).tracks.find((t) => t.file === file);
 
   /** Adds a track. The file name decides its type, so it has to end in one FFmpeg reads. */
   add(bytes: Buffer, { file, title, artist, license, source }: Details): Promise<Track> {
