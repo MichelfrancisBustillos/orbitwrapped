@@ -130,7 +130,7 @@ test("returns to the admin page after confirming, and nowhere else", async () =>
 
 test("checks again whether someone is still an admin", async () => {
   mock.timers.enable({ apis: ["Date"], now: Date.now() });
-  const admins = new Admins(["alex"], new InsightsReader(new BookOrbit(HOME, "admin-key", false)));
+  const admins = new Admins(["alex"], new InsightsReader(new BookOrbit(HOME, "admin-key", false)), { adminGroup: "wrapped admins" });
   const user = { id: 1, name: "Someone", username: "someone" };
   const withKey = (key: string, more: Partial<Session> = {}) => ({ user, api: new BookOrbit(HOME, key, false), apiKey: key, server: HOME, guest: false, sso: null, shared: null, ...more }) as Session;
   try {
@@ -166,8 +166,8 @@ test("checks again whether someone is still an admin", async () => {
     revoked.clear();
 
     // Single sign-on can't be asked again, so what it said runs out.
-    const member = withKey("bo-key", { sso: { inAdminGroup: true, at: Date.now() } });
-    const shared = { apiKey: null, shared: { person: { id: 1, name: "Alex", username: "alex", admin: false }, subject: "s" }, sso: { inAdminGroup: false, at: Date.now() } } as Partial<Session>;
+    const member = withKey("bo-key", { sso: { groups: ["wrapped admins"], at: Date.now() } });
+    const shared = { apiKey: null, shared: { person: { id: 1, name: "Alex", username: "alex", admin: false }, subject: "s" }, sso: { groups: [], at: Date.now() } } as Partial<Session>;
     const named = withKey("admin-key", { ...shared, user: { ...user, username: "alex" } });
     const nobody = withKey("admin-key", shared);
     const standings = async () => [await admins.standing(member), await admins.standing(named), await admins.standing(nobody)];
@@ -175,7 +175,7 @@ test("checks again whether someone is still an admin", async () => {
     mock.timers.tick(3600_000);
     assert.deepEqual(await standings(), ["expired", "expired", "no"]);
 
-    assert.equal(await admins.standing(withKey("dee-key", { guest: true, sso: { inAdminGroup: true, at: Date.now() } })), "no");
+    assert.equal(await admins.standing(withKey("dee-key", { guest: true, sso: { groups: ["wrapped admins"], at: Date.now() } })), "no");
   } finally {
     mock.timers.reset();
   }

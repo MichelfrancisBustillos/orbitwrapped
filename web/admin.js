@@ -60,20 +60,23 @@ function fileRow(name, about, more, remove) {
 const TRACK_ORIGINS = { bundled: "Comes with OrbitWrapped", added: "Added", theme: "Part of a theme" };
 async function loadFiles() {
   const { themes, tracks, problems } = await api("GET", "/api/admin/files");
-  $("#themes").replaceChildren(...themes.map((t) => fileRow(
+  $("#theme-list").replaceChildren(...themes.map((t) => fileRow(
     t.name,
     [t.description, `By ${t.author}. ${t.bundled ? "Comes with OrbitWrapped" : "Added"}.`],
     [el("a", { className: "quiet", href: `/api/admin/themes/${t.id}`, textContent: "Download", ariaLabel: `Download ${t.name}` })],
     t.bundled ? null : { path: `/api/admin/themes/${t.id}`, error: $("#theme-error") },
   )));
-  $("#tracks").replaceChildren(...tracks.map((t) => fileRow(
+  $("#track-list").replaceChildren(...tracks.map((t) => fileRow(
     t.title,
     [[t.artist && `By ${t.artist}`, t.license, TRACK_ORIGINS[t.from]].filter(Boolean).join(". ") + "."],
     [],
     t.from === "added" ? { path: `/api/admin/music/${encodeURIComponent(t.file)}`, error: $("#track-error") } : null,
   )));
-  $("#problems").hidden = !problems.length;
-  $("#problems ul").replaceChildren(...problems.map((p) => el("li", {}, el("strong", { textContent: p.file }), el("small", { textContent: p.problem }))));
+  for (const node of document.querySelectorAll(".problems")) {
+    const own = problems.filter((p) => p.kind === node.dataset.kind);
+    node.hidden = !own.length;
+    node.querySelector("ul").replaceChildren(...own.map((p) => el("li", {}, el("strong", { textContent: p.file }), el("small", { textContent: p.problem }))));
+  }
   const theme = $("#theme").value, chosen = $("#music").options.length > 0, music = $("#music").value;
   Object.assign(info, { themes, tracks });
   $("#theme").replaceChildren(...themes.map((t) => el("option", { value: t.id, textContent: t.name })));
@@ -176,6 +179,113 @@ $("#track-form").addEventListener("submit", async (event) => {
   button.disabled = false;
 });
 
+// --- Sections ---
+const links = [...document.querySelectorAll("#sections a")];
+for (const group of document.querySelectorAll("#sections div")) {
+  const options = [...group.querySelectorAll("a")].map((a) => el("option", { value: a.hash, textContent: a.textContent }));
+  $("#section").append(el("optgroup", { label: group.querySelector("h2").textContent }, ...options));
+}
+function showSection() {
+  const link = links.find((a) => a.hash === location.hash) ?? links[0];
+  for (const a of links) a === link ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
+  for (const page of document.querySelectorAll(".page")) page.hidden = page.id !== `page-${link.hash.slice(1)}`;
+  $("#section").value = link.hash;
+  document.title = `${link.textContent}, OrbitWrapped admin`;
+  window.scrollTo(0, 0);
+  if (link.hash === "#logs") void loadLog();
+}
+$("#section").addEventListener("change", ({ target }) => (location.hash = target.value));
+addEventListener("hashchange", showSection);
+
+// --- Settings ---
+let settings = [];
+const settingRows = [...document.querySelectorAll("[data-setting]")];
+const fieldOf = (row) => row.querySelector("input, select");
+/** What a field holds, as it is saved. Null is the default. */
+const typed = (field) => (field.type === "checkbox" ? String(field.checked) : field.value.trim() || null);
+function fillSettings(answer, rows = settingRows) {
+  settings = answer.settings;
+  $("#settings-problem").textContent = answer.problem ? `The settings saved here can't be used, so only the environment counts: ${answer.problem}. Saving anything replaces them all.` : "";
+  $("#redirect-uri").value = answer.redirectUri;
+  $("#gpu-problem").textContent = answer.gpuProblem ? `The card can't be used, so videos are created without it: ${answer.gpuProblem}` : "";
+  for (const row of rows) {
+    const { name, value, fallback, locked } = settings.find((s) => s.name === row.dataset.setting);
+    const field = fieldOf(row), secret = field.type === "password";
+    // Single sign-on uses saved keys too.
+    const needsSecret = !answer.savesSecrets && (secret || name.startsWith("OIDC_"));
+    field.disabled = locked || needsSecret;
+    if (field.type === "checkbox") field.checked = value === "true";
+    else if (secret) Object.assign(field, { value: "", placeholder: value ? "Saved. Type to replace it" : "" });
+    else if (field.tagName === "SELECT") field.value = value;
+    else Object.assign(field, { value: value === fallback ? "" : value, placeholder: fallback ?? "" });
+    // A number shows its default, because an empty one looks like a mistake.
+    if (field.type === "number") field.value = value;
+    row.querySelector(".state")?.remove();
+    const state = el("div", { className: "state" });
+    if (locked) state.append(el("small", { textContent: `Set by ${name} in the environment, so it can't be changed here.` }));
+    else if (needsSecret) state.append(el("small", { textContent: "Needs ORBITWRAPPED_SECRET, which encrypts what is saved. The README says how to create one." }));
+    else if (secret && value) {
+      const remove = el("button", { type: "button", className: "quiet", textContent: "Remove it" });
+      remove.addEventListener("click", () => {
+        if (confirm(`Remove the saved ${name}?`)) void saveSettings(row.closest("form"), { [name]: null });
+      });
+      state.append(remove);
+    }
+    if (state.childNodes.length) row.append(state);
+  }
+  for (const form of document.querySelectorAll("form.settings")) form.querySelector(".button").hidden = [...form.querySelectorAll("[data-setting]")].every((row) => fieldOf(row).disabled);
+}
+function changesIn(form) {
+  const changes = {};
+  for (const row of form.querySelectorAll("[data-setting]")) {
+    const field = fieldOf(row), { name, value, fallback } = settings.find((s) => s.name === row.dataset.setting);
+    // An empty secret means that it stays as it is.
+    if (field.disabled || (field.type === "password" && !field.value)) continue;
+    if (field.type === "password" || (typed(field) ?? fallback) !== value) changes[name] = typed(field);
+  }
+  return changes;
+}
+async function saveSettings(form, changes) {
+  const button = form.querySelector(".button"), saved = form.querySelector(".saved");
+  saved.textContent = "";
+  const days = Number(changes.KEEP_DAYS ?? 30);
+  if ("KEEP_DAYS" in changes && days < Number(settings.find((s) => s.name === "KEEP_DAYS").value) && !confirm(`Videos and everything else older than ${days} day${days === 1 ? "" : "s"} are deleted right away, for everyone. This can't be undone. Continue?`)) return;
+  button.disabled = true;
+  await attempt(form.querySelector(".error"), async () => {
+    // Only this form is filled again, so what is typed in the others stays.
+    fillSettings(await api("PUT", "/api/admin/settings", changes), settingRows.filter((row) => form.contains(row)));
+    saved.textContent = "Saved. It applies right away.";
+    await load();
+  });
+  button.disabled = false;
+}
+for (const form of document.querySelectorAll("form.settings")) {
+  for (const row of form.querySelectorAll("[data-setting]")) (row.querySelector("label span") ?? row.querySelector("label")).append(el("code", { textContent: row.dataset.setting }));
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const changes = changesIn(form);
+    if (Object.keys(changes).length) return void saveSettings(form, changes);
+    form.querySelector(".error").textContent = "";
+    form.querySelector(".saved").textContent = "Nothing has changed.";
+  });
+}
+$("#copy-redirect").addEventListener("click", ({ target }) => copy($("#redirect-uri").value, $("#redirect-uri")).then(() => (target.textContent = "Copied"), () => $("#redirect-uri").select()));
+
+// --- Logs ---
+const LEVEL_NAMES = { error: "Error", warn: "Warning", info: "Action", debug: "Request" };
+const loadLog = () => attempt($("#log-error"), async () => {
+  const entries = await api("GET", `/api/admin/log?level=${$("#log-shown").value}`);
+  $("#log-empty").hidden = entries.length > 0;
+  $("#log").replaceChildren(...entries.map((e) => {
+    const row = el("li", {}, el("time", { dateTime: new Date(e.at).toISOString(), textContent: new Date(e.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium" }) }), el("span", { className: "level", textContent: LEVEL_NAMES[e.level] }), el("span", { textContent: e.message }));
+    row.dataset.level = e.level;
+    return row;
+  }));
+});
+$("#log-shown").value = "debug";
+$("#log-shown").addEventListener("change", loadLog);
+$("#log-reload").addEventListener("click", loadLog);
+
 attempt($("#page-error"), async () => {
   await load();
   $("#year").replaceChildren(...info.years.map((y) => el("option", { value: y, textContent: y })));
@@ -183,7 +293,9 @@ attempt($("#page-error"), async () => {
   if (new Date().getMonth() === 0) $("#year").selectedIndex = 1;
   await loadFiles();
   $("#readers tbody").replaceChildren(...(await api("GET", "/api/admin/readers")).map(readerRow));
+  fillSettings(await api("GET", "/api/admin/settings"));
   $("#admin-body").hidden = false;
+  showSection();
   if (!info.people.length) return;
   // Shows whose key has stopped working before a run is started.
   await api("POST", "/api/admin/check");

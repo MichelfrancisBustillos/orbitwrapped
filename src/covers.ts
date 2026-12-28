@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import type { BookOrbit } from "./bookorbit.ts";
 import type { CoverSource } from "./compose-year.ts";
+import { log } from "./log.ts";
 import { run } from "./run.ts";
 
 const TIMEOUT_MS = 20_000;
@@ -35,7 +36,7 @@ export function coverFolder(api: BookOrbit, dir: string): CoverSource {
       await run("ffmpeg", ["-v", "error", "-y", "-protocol_whitelist", "pipe", "-max_pixels", String(MAX_PIXELS), "-f", reader, "-i", "pipe:0", "-frames:v", "1", "-vf", "scale=600:'max(2,min(1800,trunc(ow/a/2)*2))'", "-q:v", "3", file], image, TIMEOUT_MS);
     } catch (error) {
       // One damaged picture shouldn't stop the whole video.
-      console.warn(`The cover of book ${bookId} can't be read: ${error instanceof Error ? error.message : error}`);
+      log.warn(`The cover of book ${bookId} can't be read: ${error instanceof Error ? error.message : error}`);
       rmSync(file, { force: true });
       missing.add(bookId);
       return null;

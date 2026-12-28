@@ -10,7 +10,7 @@ const SAVED_MS = 90 * DAY_MS;
 /** `id` is this app's own number for one person on one server. BookOrbit's numbers repeat from server to server. */
 export type User = { id: number; name: string; username: string };
 /** What single sign-on said about someone, and when. */
-export type SsoProof = { inAdminGroup: boolean; at: number };
+export type SsoProof = { groups: string[]; at: number };
 /** `guest` is someone from another server than the one this app was set up for. `sso` is null for people who signed in with a key or a password. */
 export type Session = { user: User; api: BookOrbit; server: string; guest: boolean; sso: SsoProof | null } & (
   | { apiKey: string; shared: null }
@@ -33,7 +33,7 @@ export async function identify(store: Store, server: string, apiKey: string, gue
 export class Sessions {
   readonly #active = new Map<string, Session & { usedAt: number }>();
   readonly #store: Store;
-  readonly #access: Access;
+  #access: Access;
   readonly #box: KeyBox | null;
   constructor(store: Store, access: Access, box: KeyBox | null) {
     this.#store = store;
@@ -45,6 +45,25 @@ export class Sessions {
   /** Changing the code, or no longer allowing guests, ends the guests' saved sessions. */
   #pass = () => hash(this.#access.guests?.code ?? "");
   #stillAllowed = (saved: SavedSession) => saved.server === this.#access.home || (this.#access.guests !== null && saved.pass === this.#pass());
+
+  /** Guests who may no longer be here are signed out at once. */
+  setGuests(guests: Access["guests"]) {
+    const before = this.#pass();
+    this.#access = { ...this.#access, guests };
+    if (guests === null || this.#pass() !== before) this.#end((session) => session.guest);
+  }
+  /** Gives everyone without a key of their own the site's new key, or signs them out when there is none. */
+  setSharedApi(api: BookOrbit | null) {
+    if (!api) return this.#end((session) => session.shared !== null);
+    for (const session of this.#active.values()) if (session.shared) session.api = api;
+  }
+  /** Makes everyone pass through single sign-on again before it counts for anything. */
+  expireProofs() {
+    for (const { sso } of this.#active.values()) if (sso) sso.at = 0;
+  }
+  #end(which: (session: Session) => boolean) {
+    for (const [key, session] of this.#active) if (which(session)) this.#active.delete(key);
+  }
 
   #open(session: Session): string {
     const token = randomBytes(32).toString("base64url");

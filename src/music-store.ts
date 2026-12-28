@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { extname, parse } from "node:path";
 import { addedFiles, isReadOnly, oneAtATime, writeWhole, type Problem } from "./added-files.ts";
+import { log } from "./log.ts";
 import { AUDIO, checkMusic, MAX_MUSIC, MusicError } from "./music.ts";
 import type { Theme, ThemeStore } from "./theme-store.ts";
 
@@ -114,7 +115,7 @@ export class MusicStore {
     for (const { file, path, stamp } of present) {
       if (this.#seen.get(file)?.stamp !== stamp) {
         const problem = await checkMusic(path).then(() => null, (error: Error) => error.message);
-        if (problem) console.error(`The track ${path} can't be used: ${problem}`);
+        if (problem) log.warn(`The track ${path} can't be used: ${problem}`);
         this.#seen.set(file, { stamp, problem });
       }
       const problem = bundled.some((t) => t.file === file) ? "A track that comes with OrbitWrapped has this name" : this.#seen.get(file)!.problem;

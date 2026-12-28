@@ -6,10 +6,11 @@ services:
     ports:
       - "${PORT:-8080}:8080"
     environment:
+      # What is set here wins over the admin console. What is empty can be changed there, except for the address of BookOrbit, PUBLIC_URL and the secret.
       # Your BookOrbit server, as this container reaches it.
       BOOKORBIT_URL: ${BOOKORBIT_URL:?Set BOOKORBIT_URL in .env}
       # Optional. "true" lets people use OrbitWrapped with their own BookOrbit server. Read "Other people's servers" in the README first.
-      OTHER_SERVERS: ${OTHER_SERVERS:-false}
+      OTHER_SERVERS: ${OTHER_SERVERS:-}
       # Optional. The code people need for that, at least 8 characters.
       INVITE_CODE: ${INVITE_CODE:-}
       # The address people open in their browser. Use https:// when a reverse proxy adds it.
@@ -23,13 +24,23 @@ services:
       OIDC_ISSUER: ${OIDC_ISSUER:-}
       OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
-      # Optional, needs single sign-on. Members of this group at your provider are admins here. The claim is where the ID token lists groups.
+      # Optional, needs single sign-on. Members of this group at your provider are admins here. The claim is what lists groups.
       OIDC_ADMIN_GROUP: ${OIDC_ADMIN_GROUP:-}
       OIDC_GROUPS_CLAIM: ${OIDC_GROUPS_CLAIM:-}
       # Optional. One admin's BookOrbit key, so people don't need a key of their own. Read "Without API keys" in the README first.
       BOOKORBIT_ADMIN_KEY: ${BOOKORBIT_ADMIN_KEY:-}
       # Shown on the sign-in button.
       OIDC_NAME: ${OIDC_NAME:-}
+      # Only for providers that name things differently. Read "Single sign-on" in the README.
+      OIDC_USERNAME_CLAIM: ${OIDC_USERNAME_CLAIM:-}
+      OIDC_SCOPES: ${OIDC_SCOPES:-}
+      # Optional. "false" stops new share links. The number of days that videos and their links are kept, 30 if empty.
+      SHARING: ${SHARING:-}
+      KEEP_DAYS: ${KEEP_DAYS:-}
+      # Optional. How much to log: error, warn, info or debug. "info" if empty.
+      LOG_LEVEL: ${LOG_LEVEL:-}
+      # Optional. "true" creates videos on a graphics card. compose.gpu.yaml sets it, and gives the container the card.
+      GPU: ${GPU:-}
     volumes:
       - data:/data
       # Added themes and music. Files can also be copied into these folders by hand.

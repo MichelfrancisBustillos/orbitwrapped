@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import { createWriteStream, mkdirSync, renameSync, rmSync, statfsSync } from "node:fs";
+import { createWriteStream, mkdirSync, renameSync, rmSync, statfsSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -9,7 +9,7 @@ import { BookOrbit, BookOrbitError, whoSignsIn } from "./bookorbit.ts";
 import { cleanUp } from "./cleanup.ts";
 import { composeInsights } from "./compose-insights.ts";
 import { composeYear } from "./compose-year.ts";
-import { config, DAY_MS, KEEP_DAYS } from "./config.ts";
+import { config, DAY_MS } from "./config.ts";
 import { coverFolder } from "./covers.ts";
 import { gpuProblem } from "./gpu.ts";
 import { cookie, HttpError, inside, readBody, readJson, sendFile, sendJson } from "./http.ts";
@@ -17,6 +17,7 @@ import { InsightsReader, sharedYears, type Insights } from "./insights.ts";
 import { KeyBox } from "./key-box.ts";
 import { Limits, visitor } from "./limits.ts";
 import { Links, refusedKey } from "./links.ts";
+import { LEVELS, log } from "./log.ts";
 import { DEFAULT_TRACK, MusicStore, recommended } from "./music-store.ts";
 import { checkMusic, MAX_MUSIC, MusicError } from "./music.ts";
 import { TYPES, type Reading } from "./reading.ts";
@@ -26,6 +27,7 @@ import { Runs } from "./runs.ts";
 import { Sessions, type Session, type SsoProof, type User } from "./sessions.ts";
 import { integer as wholeNumber, listOf, object } from "./shape.ts";
 import { sharePage } from "./share-page.ts";
+import { readChanges, SettingError, Settings, type Current } from "./settings.ts";
 import { Sso, type Identity } from "./sso.ts";
 import { Store, type Job } from "./store.ts";
 import { isEmpty, tally, type LeftOut } from "./tally.ts";
@@ -67,16 +69,29 @@ const themes = new ThemeStore(config.themesDir, `${config.dataDir}/themes`);
 const music = new MusicStore(config.musicDir, themes);
 const store = new Store(`${config.dataDir}/orbitwrapped.db`);
 const box = config.secret ? new KeyBox(config.secret) : null;
-const sessions = new Sessions(store, { home: config.bookorbitUrl, guests: config.guests }, box);
+log.store = store;
+const settings = new Settings(store, box);
+/** The settings in use. Admins can change them while the app runs, see `apply`. */
+let now = settings.current();
+log.level = now.logLevel;
+const sessions = new Sessions(store, { home: config.bookorbitUrl, guests: now.guests }, box);
 const limits = new Limits();
 const links = box && new Links(store, config.bookorbitUrl, box);
-const sso = config.sso && new Sso(config.sso, config.publicUrl);
-const insights = config.adminKey ? new InsightsReader(new BookOrbit(config.bookorbitUrl, config.adminKey, false)) : null;
-const admins = new Admins(config.admins, insights);
-const readings = new Readings(folders.users, insights);
-const noGpu = config.gpu ? await gpuProblem() : null;
-if (noGpu) console.error(`GPU is true, but the graphics card can't be used, so videos are created without it: ${noGpu}`);
-const renderer = new Renderer(store, (id) => `${folders.projects}/${id}`, folders.video, `${config.dataDir}/rendering`, config.gpu && !noGpu);
+const makeSso = ({ sso }: Current) => sso && new Sso(sso, config.publicUrl);
+const makeInsights = ({ adminKey }: Current) => (adminKey ? new InsightsReader(new BookOrbit(config.bookorbitUrl, adminKey, false)) : null);
+let sso = makeSso(now);
+let insights = makeInsights(now);
+let admins = new Admins(now.admins, insights, now.sso);
+const readings = new Readings(folders.users, () => insights);
+/** Why the graphics card isn't used although it should be. */
+let noGpu: string | null = null;
+async function checkGpu() {
+  noGpu = now.gpu ? await gpuProblem() : null;
+  if (noGpu) log.error(`GPU is true, but the graphics card can't be used, so videos are created without it: ${noGpu}`);
+}
+await checkGpu();
+store.setShareLife(now.keepDays * DAY_MS);
+const renderer = new Renderer(store, (id) => `${folders.projects}/${id}`, folders.video, `${config.dataDir}/rendering`, () => now.gpu && !noGpu);
 const runs = links && new Runs(store, links, renderer, themes, music, folders.projects, `${config.dataDir}/preparing`);
 /** People who proved who they are but have no working key saved yet. */
 const linking = new Map<string, { subject: string; name: string; sso: SsoProof; expiresAt: number }>();
@@ -128,6 +143,12 @@ function allowGuest({ req, session }: SignedIn, what: string, most: number, wind
   const { bavail, bsize } = statfsSync(config.dataDir);
   if (bavail * bsize < GUEST_FREE_SPACE) throw new HttpError(507, "This server is out of space. Try again another day.");
 }
+/** Someone in the log. */
+const who = ({ user, server, guest }: Pick<Session, "user" | "server" | "guest">) => (guest ? `${user.username} of ${new URL(server).host}` : user.username);
+/** A video in the log, after who did something with it. */
+const whose = (session: Session, job: Job) => (job.user_id === session.user.id ? `their ${job.year} video` : `the ${job.year} video for ${store.usernameOf(job.user_id)}`);
+/** An address without what follows it, and without the secret part of a share link. */
+const shownPath = (req: IncomingMessage) => (req.url ?? "").split("?")[0]!.replace(/^\/s\/[^/]+/, "/s/…");
 const digest = (text: string) => createHash("sha256").update(text).digest();
 const readKey = (value: unknown) => {
   // Header values can't hold other characters, so nothing else can be a key.
@@ -152,7 +173,7 @@ function options({ req, res }: Context) {
     keyless: insights !== null,
     linking: findLinking(req)?.name ?? null,
     // Null when only this app's own server can be used.
-    servers: config.guests && { home: config.bookorbitUrl, needsCode: config.guests.code !== null },
+    servers: now.guests && { home: config.bookorbitUrl, needsCode: now.guests.code !== null },
   });
 }
 
@@ -164,51 +185,54 @@ async function startSso({ res, url: asked }: Context) {
     setCookie(res, STATE_COOKIE, state, SSO_SECONDS, "Lax");
     redirect(res, url);
   } catch (error) {
-    console.error("Single sign-on could not start:", error);
+    log.error("Single sign-on could not start", error);
     redirect(res, "/?sso=failed");
   }
 }
 
 async function finishSso({ req, res, url }: Context) {
-  if (!sso || !links) throw new HttpError(404, "Not found.");
+  const [usedSso, usedInsights] = [sso, insights];
+  if (!usedSso || !links) throw new HttpError(404, "Not found.");
   const state = cookie(req, STATE_COOKIE);
   setCookie(res, STATE_COOKIE, "", 0, "Lax");
-  let who: Identity;
+  let person: Identity;
   try {
-    who = await sso.finish(url.searchParams, state);
+    person = await usedSso.finish(url.searchParams, state);
   } catch (error) {
-    console.error(`Single sign-on failed: ${error instanceof Error ? error.message : error}`);
+    log.warn(`Single sign-on failed: ${error instanceof Error ? error.message : error}`);
     return redirect(res, "/?sso=failed");
   }
-  const proof: SsoProof = { inAdminGroup: who.inAdminGroup, at: Date.now() };
+  const proof: SsoProof = { groups: person.groups, at: Date.now() };
   const enter = ({ user, token }: { user: User; token: string }) => {
     store.recordSignIn(user.id, user.name, user.username);
+    log.info(`${user.username} signed in with single sign-on`);
     setCookie(res, COOKIE, token, null);
-    redirect(res, who.returnTo);
+    redirect(res, person.returnTo);
   };
-  const key = links.keyOf(who.subject);
+  const key = links.keyOf(person.subject);
   try {
     if (key) {
       return enter(await sessions.signIn(config.bookorbitUrl, key, false, proof));
     }
   } catch (error) {
     if (!refusedKey(error)) {
-      console.error("Single sign-on could not check the saved key:", error);
+      log.error("Single sign-on could not check the saved key", error);
       return redirect(res, "/?sso=failed");
     }
   }
   try {
-    const person = insights && who.username ? await insights.find(who.username) : null;
-    if (person) return enter(sessions.signInShared(person, who.subject, insights!.api, proof));
+    const account = usedInsights && person.username ? await usedInsights.find(person.username) : null;
+    if (account) return enter(sessions.signInShared(account, person.subject, usedInsights!.api, proof));
   } catch (error) {
-    console.error("Single sign-on could not look up the account in BookOrbit:", error);
+    log.error("Single sign-on could not look up the account in BookOrbit", error);
     return redirect(res, "/?sso=failed");
   }
   for (const [id, { expiresAt }] of linking) if (expiresAt < Date.now()) linking.delete(id);
+  log.info(`${person.username ?? "Someone"} came from single sign-on and was asked for a BookOrbit key`);
   const id = randomBytes(32).toString("base64url");
-  linking.set(id, { subject: who.subject, name: who.name || sso.name, sso: proof, expiresAt: Date.now() + SSO_SECONDS * 1000 });
+  linking.set(id, { subject: person.subject, name: person.name || usedSso.name, sso: proof, expiresAt: Date.now() + SSO_SECONDS * 1000 });
   setCookie(res, LINK_COOKIE, id, SSO_SECONDS);
-  redirect(res, key ? "/?sso=renew" : insights ? "/?sso=unknown" : "/");
+  redirect(res, key ? "/?sso=renew" : usedInsights ? "/?sso=unknown" : "/");
 }
 
 function cancelLinking({ req, res }: Context) {
@@ -218,67 +242,72 @@ function cancelLinking({ req, res }: Context) {
 }
 
 /** The server someone wants to use. Only guests need the code. */
-function chooseServer(body: Record<string, unknown>, who: string): string {
+function chooseServer(body: Record<string, unknown>, from: string): string {
   if (body.server === undefined) return config.bookorbitUrl;
   // Never sends a key to another server than the one it was meant for.
-  if (!config.guests) throw new HttpError(400, "This site only works with its own BookOrbit server. Reload the page.");
+  if (!now.guests) throw new HttpError(400, "This site only works with its own BookOrbit server. Reload the page.");
   const server = readAddress(body.server, config.bookorbitUrl);
   if (server === config.bookorbitUrl) return server;
-  const { code } = config.guests;
+  const { code } = now.guests;
   if (code !== null && !timingSafeEqual(digest(code), digest(typeof body.code === "string" ? body.code.trim() : ""))) {
-    limits.count(`failed ${who}`);
+    limits.count(`failed ${from}`);
+    log.warn("Someone entered a wrong invite code");
     throw new HttpError(400, "That invite code isn't right. Ask whoever runs this site for it.");
   }
-  if (!limits.take(`guest ${who}`, GUEST_SIGN_INS, HOUR_MS)) throw new HttpError(429, "That's a lot of sign-ins. Try again in an hour.");
+  if (!limits.take(`guest ${from}`, GUEST_SIGN_INS, HOUR_MS)) throw new HttpError(429, "That's a lot of sign-ins. Try again in an hour.");
   return server;
 }
 
 /** Starts a session with a key. Wrong keys are counted, so nobody can keep guessing. */
-async function openSession(who: string, server: string, key: string, remember: boolean, sso: SsoProof | null) {
+async function openSession(from: string, server: string, key: string, remember: boolean, sso: SsoProof | null) {
   try {
     return await sessions.signIn(server, key, remember, sso);
   } catch (error) {
     if (!(error instanceof BookOrbitError)) throw error;
-    limits.count(`failed ${who}`);
+    limits.count(`failed ${from}`);
+    log.warn(`Someone couldn't sign in to ${new URL(server).host} with a key: ${refusedKey(error) ? "BookOrbit refused it" : "no BookOrbit answered"}`);
     // Always the same answer, so nobody can use it to find out what is on this machine's network.
     if (!refusedKey(error) && server !== config.bookorbitUrl) throw new HttpError(400, "No BookOrbit server answered there. Check the address, and that it can be reached from the internet.");
     if (!refusedKey(error)) throw error;
     throw new HttpError(400, "BookOrbit didn't accept that key. Check that it is complete and hasn't been revoked.");
   }
 }
-function checkFailures(who: string) {
-  if (limits.reached(`failed ${who}`, MAX_FAILED_SIGN_INS, 60_000)) throw new HttpError(429, "Too many failed sign-ins. Wait a minute and try again.");
+function checkFailures(from: string) {
+  if (limits.reached(`failed ${from}`, MAX_FAILED_SIGN_INS, 60_000)) throw new HttpError(429, "Too many failed sign-ins. Wait a minute and try again.");
 }
 
 async function signIn({ req, res }: Context) {
-  const who = visitor(req);
-  checkFailures(who);
+  const from = visitor(req);
+  checkFailures(from);
   const body = await readJson(req);
   const key = readKey(body.key);
   // The page says when it asked for a key to link, so signing in normally never links anything.
   const link = body.link === true ? findLinking(req) : null;
   if (body.link === true && !link) throw new HttpError(409, "That took too long. Reload the page and sign in again.");
   // Single sign-on is only for this app's own server.
-  const server = link ? config.bookorbitUrl : chooseServer(body, who);
-  const { user, token, maxAge } = await openSession(who, server, key, body.remember === true && !link, link?.sso ?? null);
+  const server = link ? config.bookorbitUrl : chooseServer(body, from);
+  const { user, token, maxAge } = await openSession(from, server, key, body.remember === true && !link, link?.sso ?? null);
   if (link) {
     links!.linkSubject(user, key, link.subject);
     linking.delete(cookie(req, LINK_COOKIE)!);
     setCookie(res, LINK_COOKIE, "", 0);
   } else links?.renew(user, key);
   store.recordSignIn(user.id, user.name, user.username);
+  log.info(`${who({ user, server, guest: server !== config.bookorbitUrl })} signed in with a key${link ? " and linked it to single sign-on" : ""}`);
   setCookie(res, COOKIE, token, maxAge);
   sendJson(res, 200, {});
 }
 
 /** Signs someone in with their BookOrbit username and password, for what they share. The password is passed on once and never kept. */
 async function signInWithPassword({ req, res }: Context) {
-  if (!insights) throw new HttpError(404, "Not found.");
+  const used = insights;
+  if (!used) throw new HttpError(404, "Not found.");
   const { username, password } = await readJson(req);
   if (typeof username !== "string" || typeof password !== "string" || !username.trim() || !password || username.length > 100 || password.length > 1024) throw new HttpError(400, "Enter your BookOrbit username and password.");
   if (!limits.take(`password ${visitor(req)}`, MAX_PASSWORDS, 60_000)) throw new HttpError(429, "Too many tries. Wait a minute and try again.");
   const { mustChangePassword, ...person } = await whoSignsIn(config.bookorbitUrl, username.trim(), password).catch((error) => {
     if (!(error instanceof BookOrbitError)) throw error;
+    log.warn(`Someone couldn't sign in with a password: ${error.code ?? error.status}`);
     if (error.code === "account_locked") throw new HttpError(400, "BookOrbit locked this account for a while after too many wrong passwords. Try again later.");
     if (error.code === "password_auth_disabled") throw new HttpError(400, "This BookOrbit server doesn't allow signing in with a password.");
     if (error.status === 401) throw new HttpError(400, "BookOrbit didn't accept that username and password.");
@@ -286,8 +315,9 @@ async function signInWithPassword({ req, res }: Context) {
     throw error;
   });
   if (mustChangePassword) throw new HttpError(400, "Open BookOrbit and choose your own password first.");
-  const { user, token } = sessions.signInShared(person, null, insights.api, null);
+  const { user, token } = sessions.signInShared(person, null, used.api, null);
   store.recordSignIn(user.id, user.name, user.username);
+  log.info(`${user.username} signed in with their BookOrbit password`);
   setCookie(res, COOKIE, token, null);
   sendJson(res, 200, {});
 }
@@ -295,12 +325,12 @@ async function signInWithPassword({ req, res }: Context) {
 /** Lets someone who signed in without a key add their own, for everything that isn't shared. */
 async function addOwnKey({ req, res, session }: SignedIn) {
   if (!session.shared) throw new HttpError(404, "Not found.");
-  const who = visitor(req);
-  checkFailures(who);
+  const from = visitor(req);
+  checkFailures(from);
   const key = readKey((await readJson(req)).key);
   const { subject } = session.shared;
   // Without single sign-on there is nothing to link the key to, so it is saved for this device instead.
-  const { user, token, maxAge } = await openSession(who, config.bookorbitUrl, key, subject === null, session.sso);
+  const { user, token, maxAge } = await openSession(from, config.bookorbitUrl, key, subject === null, session.sso);
   if (user.id !== session.user.id) {
     sessions.signOut(token);
     throw new HttpError(400, "That key belongs to someone else's BookOrbit account.");
@@ -308,12 +338,15 @@ async function addOwnKey({ req, res, session }: SignedIn) {
   if (subject === null) links?.renew(user, key);
   else links!.linkSubject(user, key, subject);
   sessions.signOut(cookie(req, COOKIE)!);
+  log.info(`${user.username} added their own key`);
   setCookie(res, COOKIE, token, maxAge);
   sendJson(res, 200, {});
 }
 
 function signOut({ req, res }: Context) {
   const token = cookie(req, COOKIE);
+  const session = token && sessions.find(token);
+  if (session) log.info(`${who(session)} signed out`);
   if (token) sessions.signOut(token);
   setCookie(res, COOKIE, "", 0);
   sendJson(res, 200, {});
@@ -347,7 +380,8 @@ async function overview({ res, session }: SignedIn) {
     savesKeys: box !== null,
     ...(await catalog()),
     upload: store.upload(session.user.id)?.name ?? null,
-    keepDays: KEEP_DAYS,
+    keepDays: now.keepDays,
+    sharing: now.sharing,
     // Someone whose admin rights have to be confirmed gets the link too, because opening it does that.
     admin: (await admins.standing(session)) !== "no",
     // Null when they can't be in admin runs.
@@ -505,7 +539,8 @@ function describe(job: Job, line: Job[]) {
     status: job.status,
     progress: job.progress,
     ahead: job.status === "queued" ? line.findIndex((j) => j.id === job.id) : 0,
-    deletedAt: job.finished_at && job.finished_at + KEEP_DAYS * DAY_MS,
+    deletedAt: job.finished_at && job.finished_at + now.keepDays * DAY_MS,
+    size: job.status === "done" ? (statSync(folders.video(job.id), { throwIfNoEntry: false })?.size ?? null) : null,
     share: share ? { url: `${config.publicUrl}/s/${share.token}`, expiresAt: share.expires_at } : null,
   };
 }
@@ -528,6 +563,7 @@ async function createVideo(context: SignedIn) {
   }
   const id = randomUUID();
   store.addJob({ id, user_id: session.user.id, year: found.year, name: found.name, project: project as string });
+  log.info(`${who(session)} asked for a ${found.year} video`);
   renderer.next();
   sendJson(res, 201, { id });
 }
@@ -544,33 +580,38 @@ async function ownVideo({ session, params }: SignedIn, finished = true): Promise
 async function deleteVideo(context: SignedIn) {
   const job = await ownVideo(context, false);
   store.deleteJob(job.id);
+  log.info(`${who(context.session)} ${job.finished_at ? "deleted" : "cancelled"} ${whose(context.session, job)}`);
   renderer.cancel(job.id);
   rmSync(folders.video(job.id), { force: true });
   sendJson(context.res, 200, {});
 }
 
 /** Admins see who exported a video. An admin who takes someone else's doesn't make that person one of them. */
-function noteExport({ session }: SignedIn, job: Job) {
+function noteExport({ session }: SignedIn, job: Job, how: string) {
+  log.info(`${who(session)} ${how} ${whose(session, job)}`);
   if (job.user_id === session.user.id) store.markExported(session.user.id);
 }
 const downloadHeader = (job: Job) => ({ "content-disposition": `attachment; filename="orbitwrapped-${job.year}.mp4"` });
 async function videoFile(context: SignedIn) {
   const job = await ownVideo(context);
   const download = context.url.searchParams.has("download");
-  if (download) noteExport(context, job);
+  if (download) noteExport(context, job, context.req.method === "HEAD" ? "shared" : "downloaded");
   sendFile(context.req, context.res, folders.video(job.id), download ? downloadHeader(job) : {});
 }
 
 async function shareVideo(context: SignedIn) {
+  if (!now.sharing) throw new HttpError(403, "Sharing is turned off on this site.");
   const job = await ownVideo(context);
   // The link ends when the video is deleted.
-  store.setShare({ token: randomBytes(24).toString("base64url"), job_id: job.id, expires_at: job.finished_at! + KEEP_DAYS * DAY_MS });
-  noteExport(context, job);
+  store.setShare({ token: randomBytes(24).toString("base64url"), job_id: job.id, expires_at: job.finished_at! + now.keepDays * DAY_MS });
+  noteExport(context, job, "created a share link for");
   sendJson(context.res, 201, describe(job, []));
 }
 
 async function unshareVideo(context: SignedIn) {
-  store.deleteShare((await ownVideo(context)).id);
+  const job = await ownVideo(context);
+  store.deleteShare(job.id);
+  log.info(`${who(context.session)} turned off the share link for ${whose(context.session, job)}`);
   sendJson(context.res, 200, {});
 }
 
@@ -582,12 +623,14 @@ async function changeRuns(context: SignedIn) {
   const { joined } = await readJson(context.req);
   if (typeof joined !== "boolean") throw new HttpError(400, "That request could not be read.");
   setInRuns(context, joined);
+  log.info(`${who(context.session)} ${joined ? "joined" : "left"} admin runs`);
   sendJson(context.res, 200, {});
 }
 
 /** Forgets a single sign-on link and the key saved with it. */
 function unlink(context: SignedIn) {
   links?.remove(context.session.user.id);
+  log.info(`${who(context.session)} erased their saved key`);
   signOut(context);
 }
 
@@ -597,6 +640,7 @@ async function adminOverview({ res }: SignedIn) {
   sendJson(res, 200, {
     // Runs use saved keys, so there are none without a secret to encrypt those.
     runs: links !== null,
+    sharing: now.sharing,
     years: Array.from({ length: RUN_YEARS }, (_, i) => thisYear - i),
     ...(await catalog()),
     people: store.linksInRuns().map((l) => ({ id: l.user_id, name: l.user_name, username: l.username, addedByAdmin: l.origin === "admin", problem: l.problem })),
@@ -618,29 +662,33 @@ async function listFiles({ res }: SignedIn) {
   sendJson(res, 200, {
     themes: (await themes.list()).map((theme) => ({ id: theme.id, name: theme.name, author: theme.author, description: theme.description, license: theme.license, bundled: theme.bundled, music: recommended(theme, tracks) })),
     tracks: tracks.map(({ file, title, artist, license, from }) => ({ file, title, artist, license, from })),
-    problems: [...(await themes.problems()), ...(await music.problems())],
+    problems: [...(await themes.problems()).map((p) => ({ ...p, kind: "theme" })), ...(await music.problems()).map((p) => ({ ...p, kind: "track" }))],
   });
 }
-async function addTheme({ req, res }: SignedIn) {
+async function addTheme({ req, res, session }: SignedIn) {
   const { id, name } = await themes.install(await readBody(req, MAX_THEME_ZIP, `A theme can be up to ${MAX_THEME_ZIP / 1024 ** 2} MB.`));
+  log.info(`${who(session)} added the theme ${name}`);
   sendJson(res, 201, { id, name });
 }
 async function exportTheme({ res, params }: SignedIn) {
   const zip = await themes.exportZip(params[0]!);
   res.writeHead(200, { "content-type": "application/zip", "content-length": zip.length, "content-disposition": `attachment; filename="${params[0]}.zip"`, "cache-control": "no-store" }).end(zip);
 }
-async function removeTheme({ res, params }: SignedIn) {
+async function removeTheme({ res, params, session }: SignedIn) {
   await themes.remove(params[0]!);
+  log.info(`${who(session)} removed the theme ${params[0]}`);
   sendJson(res, 200, {});
 }
-async function addTrack({ req, res, url }: SignedIn) {
+async function addTrack({ req, res, url, session }: SignedIn) {
   const detail = (name: string) => url.searchParams.get(name) ?? "";
   const bytes = await readBody(req, MAX_MUSIC, `A track can be up to ${MAX_MUSIC / 1024 ** 2} MB.`);
   const { file, title } = await music.add(bytes, { file: detail("file"), title: detail("title"), artist: detail("artist"), license: detail("license"), source: detail("source") });
+  log.info(`${who(session)} added the track ${file}`);
   sendJson(res, 201, { file, title });
 }
-async function removeTrack({ res, params }: SignedIn) {
+async function removeTrack({ res, params, session }: SignedIn) {
   await music.remove(params[0]!);
+  log.info(`${who(session)} removed the track ${params[0]}`);
   sendJson(res, 200, {});
 }
 
@@ -648,17 +696,19 @@ async function checkPeople({ res }: SignedIn) {
   await links!.checkAll();
   sendJson(res, 200, {});
 }
-async function addPerson({ req, res }: SignedIn) {
+async function addPerson({ req, res, session }: SignedIn) {
   const user = await links!.addForAdmin(readKey((await readJson(req)).key));
+  log.info(`${who(session)} added ${user.username} to admin runs`);
   sendJson(res, 201, { name: user.name });
 }
-function removePerson({ res, params }: SignedIn) {
+function removePerson({ res, params, session }: SignedIn) {
   const id = Number(params[0]);
   if (store.link(id)?.origin !== "admin") throw new HttpError(404, "Only people an admin added can be removed here.");
+  log.info(`${who(session)} removed ${store.usernameOf(id)} from admin runs`);
   links!.remove(id);
   sendJson(res, 200, {});
 }
-async function startRun({ req, res }: SignedIn) {
+async function startRun({ req, res, session }: SignedIn) {
   const body = await readJson(req);
   const year = checkYear(integer(body.year, "year"));
   if (!(await themes.find(body.theme))) throw new HttpError(400, "Choose a theme.");
@@ -668,8 +718,70 @@ async function startRun({ req, res }: SignedIn) {
   const people = store.linksInRuns().filter((l) => wanted.has(l.user_id) && !waiting.has(l.user_id));
   if (!people.length) throw new HttpError(409, "Choose at least one person who isn't already waiting for a video of that year.");
   for (const link of people) store.addRunJob({ id: randomUUID(), user_id: link.user_id, year, person: link.user_name, theme: body.theme as string, music: body.music as string | null, admin_visible: link.origin === "admin" ? 1 : 0 });
+  log.info(`${who(session)} started a run of ${people.length} for ${year}`);
   void runs!.next();
   sendJson(res, 201, { videos: people.length });
+}
+
+function readSettings({ res }: SignedIn) {
+  sendJson(res, 200, { ...settings.describe(), redirectUri: `${config.publicUrl}/auth/callback`, gpuProblem: noGpu });
+}
+const LOG_SHOWN = 500;
+function readLog({ res, url }: SignedIn) {
+  const level = LEVELS.findIndex((name) => name === url.searchParams.get("level"));
+  if (level < 0) throw new HttpError(400, "Choose a level.");
+  sendJson(res, 200, store.logEntries(LEVELS.slice(0, level + 1), LOG_SHOWN));
+}
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+async function changeSettings(context: SignedIn) {
+  const changes = readChanges(await readJson(context.req));
+  const next = settings.preview(changes);
+  await checkSettings(next, context.session);
+  settings.save(changes);
+  await apply(next);
+  // Never the values, because some are secret.
+  log.warn(`${who(context.session)} changed ${Object.keys(changes).join(", ") || "no settings"}`);
+  readSettings(context);
+}
+/** Refuses what would only fail later, or would shut out the admin who is changing it. */
+async function checkSettings(next: Current, session: Session) {
+  if (next.sso && !same(next.sso, now.sso)) {
+    await makeSso(next)!.check().catch((error: unknown) => {
+      throw new SettingError(`No sign-in provider answered at that OIDC_ISSUER: ${error instanceof Error ? error.message : error}`);
+    });
+  }
+  const reader = next.adminKey === now.adminKey ? insights : makeInsights(next);
+  if (reader && reader !== insights) {
+    await reader.find(session.user.username).catch((error: unknown) => {
+      if (!(error instanceof BookOrbitError)) throw error;
+      throw new SettingError(`That BOOKORBIT_ADMIN_KEY can't be used. It has to be complete, and needs the "View user activity" permission`);
+    });
+  }
+  const signedOut = session.shared !== null && !reader;
+  if (signedOut || (await new Admins(next.admins, reader, next.sso).standing(session)) !== "admin") throw new SettingError("That would take away your own admin rights. Sign in as an admin in another way first");
+}
+/** Puts changed settings to use without a restart. */
+async function apply(next: Current) {
+  const before = now;
+  now = next;
+  log.level = next.logLevel;
+  if (next.adminKey !== before.adminKey) {
+    insights = makeInsights(next);
+    sessions.setSharedApi(insights?.api ?? null);
+  }
+  if (!same(next.sso, before.sso)) {
+    sso = makeSso(next);
+    // Another name on the button or another group doesn't change what the provider said about people.
+    const source = ({ sso }: Current) => sso && { ...sso, name: "", adminGroup: null };
+    if (!same(source(next), source(before))) sessions.expireProofs();
+  }
+  admins = new Admins(next.admins, insights, next.sso);
+  if (!same(next.guests, before.guests)) sessions.setGuests(next.guests);
+  if (next.keepDays !== before.keepDays) {
+    store.setShareLife(next.keepDays * DAY_MS);
+    tidy();
+  }
+  if (next.gpu !== before.gpu) await checkGpu();
 }
 
 function shared(token: string): Job {
@@ -746,6 +858,9 @@ const routes: [method: string, path: RegExp, handler: (context: Context) => unkn
     ["PUT", "/api/runs", signedIn(changeRuns)],
     ["DELETE", "/api/link", signedIn(unlink)],
     ["GET", "/api/admin", adminOnly(adminOverview)],
+    ["GET", "/api/admin/settings", adminOnly(readSettings)],
+    ["PUT", "/api/admin/settings", adminOnly(changeSettings)],
+    ["GET", "/api/admin/log", adminOnly(readLog)],
     ["GET", "/api/admin/readers", adminOnly(listReaders)],
     ["GET", "/api/admin/files", adminOnly(listFiles)],
     ["POST", "/api/admin/themes", adminOnly(addTheme)],
@@ -794,22 +909,25 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 function fail(req: IncomingMessage, res: ServerResponse, error: unknown) {
   if (res.headersSent) return void res.destroy();
   if (error instanceof HttpError) return sendJson(res, error.status, { error: error.message });
-  if (error instanceof MusicError || error instanceof ThemeError) return sendJson(res, 400, { error: `${error.message}.` });
+  if (error instanceof MusicError || error instanceof ThemeError || error instanceof SettingError) return sendJson(res, 400, { error: `${error.message}.` });
   if (error instanceof URIError) return sendJson(res, 400, { error: "Not found." });
-  console.error(`${req.method} ${req.url?.replace(/^\/s\/[^/?]+/, "/s/…")}`, error);
+  log.error(`${req.method} ${shownPath(req)} failed`, error);
   if (error instanceof BookOrbitError && error.status === 404) return sendJson(res, 502, { error: "This BookOrbit server lacks something OrbitWrapped needs. It has to be version 3.13.0 or newer." });
   const unreachable = error instanceof BookOrbitError;
   sendJson(res, unreachable ? 502 : 500, { error: unreachable ? "BookOrbit isn't answering properly. Try again in a minute." : "Something went wrong. The app's log has the details." });
 }
 
 const server = createServer((req, res) => {
+  const start = performance.now();
+  // Looking at the log shouldn't fill it.
+  if (!/^\/(healthz|api\/admin\/log)/.test(req.url ?? "")) res.on("close", () => log.debug(`${req.method} ${shownPath(req)} ${res.statusCode}, ${Math.round(performance.now() - start)} ms`));
   handle(req, res).catch((error: unknown) => fail(req, res, error));
 });
 
 const tidy = () => {
   sessions.dropIdle();
   limits.tidy();
-  cleanUp(store, folders);
+  cleanUp(store, folders, now.keepDays);
 };
 // Opens what was added while the app was off, so its problems are in the log right away.
 await music.list();
@@ -818,7 +936,7 @@ setInterval(tidy, HOUR_MS);
 renderer.start();
 void runs?.next();
 void insights?.check();
-server.listen(config.port, () => console.log(`OrbitWrapped is ready at ${config.publicUrl}, reading from ${config.bookorbitUrl}${config.guests ? " and servers people bring" : ""}`));
+server.listen(config.port, () => log.info(`OrbitWrapped is ready at ${config.publicUrl}, reading from ${config.bookorbitUrl}${now.guests ? " and servers people bring" : ""}`));
 
 for (const signal of ["SIGTERM", "SIGINT"] as const) {
   process.on(signal, () => {

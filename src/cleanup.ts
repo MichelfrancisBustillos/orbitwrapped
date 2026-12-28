@@ -1,16 +1,19 @@
 import { existsSync, readdirSync, rmSync, statSync } from "node:fs";
-import { DAY_MS, KEEP_DAYS } from "./config.ts";
+import { DAY_MS } from "./config.ts";
+import { log } from "./log.ts";
 import type { Store } from "./store.ts";
 
 type Folders = { users: string; projects: string; video: (id: string) => string; upload: (userId: number) => string };
 
-/** Deletes videos, uploads and reading data after 30 days, and previews after one. */
-export function cleanUp(store: Store, folders: Folders) {
-  const old = Date.now() - KEEP_DAYS * DAY_MS;
+/** Deletes videos, uploads, log entries and reading data after `keepDays`, and previews after one day. */
+export function cleanUp(store: Store, folders: Folders, keepDays: number) {
+  const old = Date.now() - keepDays * DAY_MS;
   store.deleteExpired();
+  store.deleteLogBefore(old);
   for (const job of store.jobsBefore(old)) {
     rmSync(folders.video(job.id), { force: true });
     store.deleteJob(job.id);
+    log.info(`Deleted a ${job.year} video for ${store.usernameOf(job.user_id)}, because it was older than ${keepDays} days`);
   }
   for (const { user_id } of store.uploadsBefore(old)) {
     rmSync(folders.upload(user_id), { force: true });

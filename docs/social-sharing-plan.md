@@ -1,6 +1,6 @@
 # Social media sharing: plan
 
-Written December 28, 2026. Based on the platforms' own documentation on that day, unless a line says otherwise. Steps 1 and 2 were built the same day. Nothing was tested on a phone or against a platform yet.
+Written December 28, 2026. Based on the platforms' own documentation on that day, unless a line says otherwise. Steps 1 and 2 were built the same day, and version 1.4.0 changed the button to one click. Nothing was tested on a phone or against a platform yet.
 
 ## Recommendation
 
@@ -35,16 +35,17 @@ Steps 1 and 2 are independent. Both are built.
 
 The [Web Share API](https://developer.mozilla.org/en-US/docs/Web/API/Navigator/share) hands a file to the device's share sheet. It only works on HTTPS, and only right after a tap.
 
-That second rule shapes the design. The tap expires after a short time that each browser sets itself ([WebKit](https://webkit.org/blog/13862/the-user-activation-api/) says "a few seconds, maybe"), and fetching 30 MB can take longer. So it takes two taps:
+That second rule shapes the design. The tap expires after a short time that each browser sets itself ([WebKit](https://webkit.org/blog/13862/the-user-activation-api/) says "a few seconds, maybe"), and fetching 30 MB can take longer. The first version therefore took two taps. Since 1.4.0 it takes one:
 
-1. **Share** fetches the video from the existing `/api/videos/<id>/file` and shows that it is getting ready.
-2. The button turns into **Choose an app**. That tap calls `navigator.share({ files: [file] })`.
+1. The page loads the newest finished video in the background, from the existing `/api/videos/<id>/file`, unless it is over 50 MB or the browser is saving data.
+2. **Share** calls `navigator.share({ files: [file] })` if the video is loaded.
+3. Otherwise it creates a share link and calls `navigator.share({ url })`. Without a share sheet, it copies the link.
 
 Rules for the build:
 
-- Show the button only if `navigator.canShare` accepts an MP4 file. Otherwise the page stays as it is today, with **Download**.
+- Show the button everywhere, because a link always works. Hide it when an admin has turned sharing off.
 - Send the file alone, without text or a link. That keeps the share link private, and avoids apps that handle a mix of file and text badly.
-- Treat a closed share sheet (`AbortError`) as normal, not as an error. For any other failure, point to **Download**.
+- Treat a closed share sheet (`AbortError`) as normal, not as an error. For any other failure, share the link instead.
 - Show it only for a person's own videos, not in the admin list or on the public share page. Whose reading gets posted should be that person's choice.
 
 The server needs no change.
@@ -60,12 +61,12 @@ From [MDN's compatibility data](https://github.com/mdn/browser-compat-data/blob/
 | Samsung Internet | Yes, from 11 | |
 | Chrome on desktop | Yes, from 128 on every system | From 89 on Windows and ChromeOS |
 | Edge | Yes, from 93 on every system | From 81 on Windows |
-| Firefox, desktop and Android | No | Falls back to Download |
-| Pages opened inside another Android app (WebView) | No | Falls back to Download |
+| Firefox, desktop and Android | No | Shares a link |
+| Pages opened inside another Android app (WebView) | No | Shares a link |
 
 ### Size limit
 
-Chromium allows 10 files and 50 MiB. The numbers are in its source, for [desktop](https://github.com/chromium/chromium/blob/main/chrome/browser/webshare/share_service_impl.h) and [Android](https://github.com/chromium/chromium/blob/main/components/browser_ui/webshare/android/java/src/org/chromium/components/browser_ui/webshare/ShareServiceImpl.java), not in its documentation. Our videos are 10 to 32 MB, so they fit. If a browser refuses a video, the page says so and points to Download.
+Chromium allows 10 files and 50 MiB. The numbers are in its source, for [desktop](https://github.com/chromium/chromium/blob/main/chrome/browser/webshare/share_service_impl.h) and [Android](https://github.com/chromium/chromium/blob/main/components/browser_ui/webshare/android/java/src/org/chromium/components/browser_ui/webshare/ShareServiceImpl.java), not in its documentation. Our videos are 10 to 32 MB, so they fit. If a browser refuses a video, the page shares its link.
 
 I found no published limit for Safari. A user in a [Chromium issue](https://issues.chromium.org/issues/408128761) reports sharing nearly 300 MB on an iPhone, but other sites claim far less. Test it.
 
@@ -94,7 +95,7 @@ This names the person just as the page title does today, but no books, authors o
 
 ### What a preview can't undo
 
-- **Previews outlive the link.** Meta's crawler ["gathers, caches, and displays"](https://developers.facebook.com/docs/sharing/webmasters/web-crawlers/) what it finds. Turning a link off, or its 30 days ending, doesn't clear that, so the name and year can stay visible there. People can type another name for the video if they mind.
+- **Previews outlive the link.** Meta's crawler ["gathers, caches, and displays"](https://developers.facebook.com/docs/sharing/webmasters/web-crawlers/) what it finds. Turning a link off, or its time running out, doesn't clear that, so the name and year can stay visible there. People can type another name for the video if they mind.
 - **The link itself is the key.** Whoever sees the post can watch and download the video until the link ends.
 - **Servers at home get no preview.** If the app isn't reachable from the internet, neither the crawler nor other people can open the link. The Share button still works, because it sends the file from the phone.
 
@@ -130,7 +131,7 @@ Notes:
 ## Privacy
 
 - **Hidden books stay hidden.** The Share button sends the finished video, where they are already left out. The preview names no books at all.
-- **A post is permanent; a link isn't.** Videos and links go after 30 days, but a posted video stays until the person deletes it. Say so next to the button: "Once you post it, OrbitWrapped can't take it back."
+- **A post is permanent; a link isn't.** Videos and links go after 30 days by default, but a posted video stays until the person deletes it. Say so next to the button: "Once you post it, OrbitWrapped can't take it back."
 - **Totals still count hidden books.** That is documented today, but matters more in public.
 - **Nothing posts by itself.** The person always finishes the post in the other app. Admin runs should never post.
 

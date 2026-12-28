@@ -3,6 +3,7 @@ import { rmSync } from "node:fs";
 import { composeYear } from "./compose-year.ts";
 import { coverFolder } from "./covers.ts";
 import type { Links } from "./links.ts";
+import { log } from "./log.ts";
 import type { MusicStore } from "./music-store.ts";
 import { fetchReading } from "./reading.ts";
 import { isEmpty, tally } from "./tally.ts";
@@ -38,8 +39,9 @@ export class Runs {
       try {
         const problem = await this.#prepare(job);
         if (problem) this.#store.failJob(job.id, problem);
+        if (problem) log.warn(`The ${job.year} video for ${this.#store.usernameOf(job.user_id)} was not created: ${problem}`);
       } catch (error) {
-        console.error(`Preparing video ${job.id} failed`, error);
+        log.error(`Preparing the ${job.year} video for ${this.#store.usernameOf(job.user_id)} failed`, error);
         this.#store.failJob(job.id, "It couldn't be prepared. The app's log has the details.");
       }
       rmSync(this.#coversDir, { recursive: true, force: true });

@@ -26,44 +26,71 @@ const isActive = (video) => !["done", "failed"].includes(video.status);
 
 /** Whether this browser can hand a video to other apps. Only on https and localhost, and not in Firefox. */
 const canShareVideo = Boolean(navigator.canShare?.({ files: [new File([""], "video.mp4", { type: "video/mp4" })] }));
+/** Chrome refuses to share more. */
+const MAX_SHARED = 50 * 1024 ** 2;
 
-/** Share buttons by video, so that redrawing the list doesn't lose a video that is already loaded. */
-const shareControls = new Map();
+/**
+ * Browsers only open the share sheet right after a click, and loading a video takes longer. So the newest one is loaded
+ * ahead of time, and then Share sends the video itself. For every other video it sends a link.
+ */
+let ahead = { id: null, file: null };
+/** What the share note of each video says, by video, because a list that is redrawn starts over. */
+const shareNotes = new Map();
+const canSendFile = (video) => ahead.id === video.id && ahead.file !== null;
+const FILE_NOTE = "Share sends the video itself. Once you post it, OrbitWrapped can't take it back.";
 
-/** Browsers only open the share sheet right after a tap, and loading takes longer. So one tap loads the video and the next opens the sheet. */
-function shareControl(video, path) {
-  if (shareControls.has(video.id)) return shareControls.get(video.id);
-  const button = el("button", { className: "quiet", textContent: "Share" });
-  const note = el("small", { role: "status" });
-  let file = null;
-  const load = async () => {
-    button.disabled = true;
-    button.textContent = "Getting it ready…";
-    note.textContent = "";
-    try {
-      // "download" counts it as exported in the admin console.
-      const response = await fetch(`${path}/file?download`);
-      if (!response.ok) throw new Error(`The video answered ${response.status}`);
-      file = new File([await response.blob()], `orbitwrapped-${video.year}.mp4`, { type: "video/mp4" });
-      note.textContent = "Once you post it, OrbitWrapped can't take it back.";
-    } catch {
-      note.textContent = "The video couldn't be loaded. Try again.";
-    }
-    button.textContent = file ? "Choose an app" : "Share";
-    button.disabled = false;
+async function loadAhead(videos) {
+  const newest = videos.find((v) => v.status === "done");
+  if (!newest || newest.id === ahead.id || !info.sharing || !canShareVideo || navigator.connection?.saveData) return;
+  ahead = { id: newest.id, file: null };
+  if (!newest.size || newest.size > MAX_SHARED) return;
+  const response = await fetch(`/api/videos/${newest.id}/file`).catch(() => null);
+  if (!response?.ok) return;
+  const file = new File([await response.blob()], `orbitwrapped-${newest.year}.mp4`, { type: "video/mp4" });
+  if (ahead.id !== newest.id) return;
+  ahead.file = file;
+  const note = document.getElementById(`share-${newest.id}`);
+  if (note && !shareNotes.has(newest.id)) note.textContent = FILE_NOTE;
+}
+
+async function copy(text, field) {
+  // Browsers only allow the clipboard on https and localhost.
+  if (navigator.clipboard) return navigator.clipboard.writeText(text);
+  field.focus();
+  field.select();
+  if (!document.execCommand("copy")) throw new Error("Copying isn't allowed");
+}
+
+/** One click: the video itself if it is loaded, or else its link, which goes to the clipboard where there is no share sheet. */
+async function share(video, path, reload) {
+  const say = (text) => {
+    shareNotes.set(video.id, text);
+    const note = document.getElementById(`share-${video.id}`);
+    if (note) note.textContent = text;
   };
-  const open = async () => {
+  if (canSendFile(video)) {
     try {
-      await navigator.share({ files: [file] });
+      await navigator.share({ files: [ahead.file] });
+      // Counts it as exported in the admin console.
+      void fetch(`${path}/file?download`, { method: "HEAD" });
+      return;
     } catch (problem) {
-      // Closing the share sheet is no problem.
-      if (problem.name !== "AbortError") note.textContent = "This browser couldn't share the video. Download it and post it from the app instead.";
+      // Closing the share sheet is no problem. Anything else is, and then the link still works.
+      if (problem.name === "AbortError") return;
     }
-  };
-  button.addEventListener("click", () => (file ? open() : load()));
-  const control = { button, note };
-  shareControls.set(video.id, control);
-  return control;
+  }
+  const { url } = video.share ?? (await api("POST", `${path}/share`)).share;
+  // Not awaited: the browser only opens the share sheet for a short time after the click.
+  const drawn = video.share ? Promise.resolve() : reload();
+  try {
+    if (!navigator.share) throw new Error("There is no share sheet");
+    await navigator.share({ url });
+    await drawn;
+  } catch (problem) {
+    await drawn;
+    if (problem.name === "AbortError") return;
+    await copy(url, document.getElementById(`link-${video.id}`)).then(() => say("Link copied. Paste it wherever you like."), () => say("Copy the link below to share it."));
+  }
 }
 
 /** One video with its progress and buttons. `reload` runs after a change. */
@@ -95,26 +122,23 @@ function videoRow(video, reload) {
     row.append(text("Ready in their own list of videos."));
   } else {
     // Admins see `visible`. Whether to post someone's reading is up to that person.
-    const sharing = canShareVideo && video.visible === undefined ? shareControl(video, path) : null;
+    const own = info.sharing && video.visible === undefined;
     row.append(
       text(`${video.inRun && video.visible === undefined ? "Your admin created this for you. " : "Ready. "}Kept until ${day(video.deletedAt)}.`),
       el("div", { className: "row" },
-        ...(sharing ? [sharing.button] : []),
+        ...(own ? [button("Share", () => share(video, path, reload))] : []),
         el("a", { className: "quiet", href: `${path}/file?download`, textContent: "Download" }),
         el("a", { className: "quiet", href: `${path}/file`, target: "_blank", textContent: "Watch" }),
-        video.share ? button("Turn off link", change("DELETE", "/share")) : button("Create share link", change("POST", "/share")),
+        ...(video.share ? [button("Turn off link", change("DELETE", "/share"))] : info.sharing ? [button("Create share link", change("POST", "/share"))] : []),
         remove("Delete", video.share ? "Delete this video? Its share link stops working too." : "Delete this video?"),
       ),
-      ...(sharing ? [sharing.note] : []),
+      ...(own ? [el("small", { id: `share-${video.id}`, role: "status", textContent: shareNotes.get(video.id) ?? (canSendFile(video) ? FILE_NOTE : "") })] : []),
     );
     if (video.share) {
-      const link = el("input", { value: video.share.url, readOnly: true, ariaLabel: "Share link" });
+      const link = el("input", { id: `link-${video.id}`, value: video.share.url, readOnly: true, ariaLabel: "Share link" });
       link.addEventListener("focus", () => link.select());
       row.append(el("div", { className: "link" }, link, button("Copy", async (node) => {
-        link.focus();
-        // Browsers only allow the clipboard on https and localhost.
-        if (navigator.clipboard) await navigator.clipboard.writeText(link.value);
-        else document.execCommand("copy");
+        await copy(link.value, link);
         node.textContent = "Copied";
       })), text(`Anyone with this link can watch and download, until ${day(video.share.expiresAt)}.`));
     }

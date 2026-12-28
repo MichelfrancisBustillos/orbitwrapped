@@ -1,6 +1,7 @@
 import { Agent as HttpAgent, request as httpRequest, type IncomingMessage } from "node:http";
 import { Agent as HttpsAgent, request as httpsRequest } from "node:https";
 import { findPublicAddress } from "./address.ts";
+import { log } from "./log.ts";
 import { boolean, integer, nullable, object, ShapeError, text, type Shape } from "./shape.ts";
 
 const TIMEOUT_MS = 30_000;
@@ -164,6 +165,6 @@ export async function whoIs(api: BookOrbit): Promise<Person> {
 export async function whoSignsIn(server: string, username: string, password: string): Promise<Person & { mustChangePassword: boolean }> {
   const api = new BookOrbit(server, null, false);
   const { refreshToken, user } = await api.send("/auth/login", object({ refreshToken: text, user: object({ ...personShape, isDefaultPassword: boolean }) }), { username, password, clientKind: "native", deviceLabel: "OrbitWrapped" });
-  await api.send("/auth/logout", object({}), { refreshToken }).catch((error: Error) => console.error(`BookOrbit kept a session open after a sign-in: ${error.message}`));
+  await api.send("/auth/logout", object({}), { refreshToken }).catch((error: Error) => log.warn(`BookOrbit kept a session open after a sign-in: ${error.message}`));
   return { ...toPerson(user), mustChangePassword: user.isDefaultPassword };
 }

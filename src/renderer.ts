@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { mkdirSync, renameSync, rmSync } from "node:fs";
 import { availableParallelism, totalmem } from "node:os";
 import { withoutSecrets } from "./env.ts";
+import { log } from "./log.ts";
 import type { Job, Store } from "./store.ts";
 
 const TIMEOUT_MS = 45 * 60_000;
@@ -22,11 +23,11 @@ export class Renderer {
   readonly #projectDir: (id: string) => string;
   readonly #videoFile: (id: string) => string;
   readonly #scratchDir: string;
-  readonly #gpu: boolean;
+  readonly #gpu: () => boolean;
   #current: { id: string; child: ChildProcess } | null = null;
   #stopping = false;
 
-  constructor(store: Store, projectDir: (id: string) => string, videoFile: (id: string) => string, scratchDir: string, gpu: boolean) {
+  constructor(store: Store, projectDir: (id: string) => string, videoFile: (id: string) => string, scratchDir: string, gpu: () => boolean) {
     this.#store = store;
     this.#projectDir = projectDir;
     this.#videoFile = videoFile;
@@ -68,8 +69,10 @@ export class Renderer {
     if (pid) process.kill(-pid, "SIGKILL");
   }
 
-  #render(job: Job, gpu = this.#gpu) {
+  #render(job: Job, gpu = this.#gpu()) {
+    const video = `the ${job.year} video for ${this.#store.usernameOf(job.user_id)}`;
     this.#store.startJob(job.id);
+    log.info(`Creating ${video}${gpu ? " on the graphics card" : ""}`);
     // The renderer keeps large temporary files beside its output and leaves them when it is stopped.
     rmSync(this.#scratchDir, { recursive: true, force: true });
     mkdirSync(this.#scratchDir);
@@ -99,13 +102,14 @@ export class Renderer {
       const wanted = this.#store.job(job.id) !== undefined;
       if (wanted && !ok && gpu) {
         // The card may be busy or out of memory, which the processor doesn't mind.
-        console.error(`Video ${job.id} failed on the graphics card (${why}), so it is created again without it:\n${tail}`);
+        log.error(`The graphics card failed on ${video} (${why}), so it is created again without it`, tail);
         return this.#render(job, false);
       }
       if (wanted && ok) renameSync(output, this.#videoFile(job.id));
       rmSync(this.#scratchDir, { recursive: true, force: true });
       if (wanted) this.#store.finishJob(job.id, ok ? "done" : "failed");
-      if (wanted && !ok) console.error(`Video ${job.id} failed (${why}):\n${tail}`);
+      if (wanted && !ok) log.error(`Creating ${video} failed (${why})`, tail);
+      if (wanted && ok) log.info(`Finished ${video}`);
       this.next();
     };
     child.on("error", (error) => finish(false, error.message));

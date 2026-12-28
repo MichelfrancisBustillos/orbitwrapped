@@ -1,5 +1,6 @@
 import { BookOrbitError, personShape, toPerson, type BookOrbit, type Person } from "./bookorbit.ts";
 import { HttpError } from "./http.ts";
+import { log } from "./log.ts";
 import { AUDIO_FORMATS } from "./reading.ts";
 import { integer, listOf, nullable, number, object, text, type Of } from "./shape.ts";
 import type { Ranked } from "./year.ts";
@@ -77,7 +78,7 @@ export class InsightsReader {
     try {
       await this.find("orbitwrapped");
     } catch (error) {
-      console.error(`BOOKORBIT_ADMIN_KEY can't be used: ${error instanceof Error ? error.message : error}. It needs the "View user activity" permission.`);
+      log.error(`BOOKORBIT_ADMIN_KEY can't be used: ${error instanceof Error ? error.message : error}. It needs the "View user activity" permission.`);
     }
   }
 
@@ -88,7 +89,7 @@ export class InsightsReader {
     } catch (error) {
       if (!(error instanceof BookOrbitError) || (error.status !== 401 && error.status !== 403)) throw error;
       if (error.code === "READING_INSIGHTS_PRIVATE" || error.code === "READING_INSIGHTS_SUMMARY_ONLY") throw new HttpError(409, UNSHARED);
-      console.error(`BOOKORBIT_ADMIN_KEY was refused: ${error.message}. It needs "Read and write" access and the "View user activity" permission.`);
+      log.error(`BOOKORBIT_ADMIN_KEY was refused: ${error.message}. It needs "Read and write" access and the "View user activity" permission.`);
       throw new HttpError(502, "This site's own BookOrbit key doesn't work. Tell whoever runs the site.");
     }
   }

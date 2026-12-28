@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, extname } from "node:path";
 import { addedFiles, isReadOnly, oneAtATime, writeWhole, type Problem } from "./added-files.ts";
+import { log } from "./log.ts";
 import { AUDIO, checkMusic, MAX_MUSIC, MusicError } from "./music.ts";
 import { listScenes, SceneError, type Scene } from "./scenes.ts";
 import { makeZip, openZip, ZipError, type Entry } from "./zip.ts";
@@ -166,9 +167,9 @@ export class ThemeStore {
       return { theme: await this.#open(readFileSync(path)), problem: "" };
     } catch (error) {
       const known = error instanceof ThemeError || isReadOnly(error);
-      if (!known) console.error(`The theme ${path} could not be opened:`, error);
+      if (!known) log.error(`The theme ${path} could not be opened`, error);
       const problem = error instanceof ThemeError ? error.message : known ? "OrbitWrapped isn't allowed to read this file" : "It couldn't be opened. The app's log has the details";
-      if (known) console.error(`The theme ${path} can't be used: ${problem}`);
+      if (known) log.warn(`The theme ${path} can't be used: ${problem}`);
       return { theme: null, problem };
     }
   }

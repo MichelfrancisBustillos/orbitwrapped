@@ -15,10 +15,19 @@ export class Admins {
   readonly #usernames: string[];
   readonly #insights: InsightsReader | null;
   readonly #checked = new WeakMap<Session, { admin: boolean; until: number }>();
-  constructor(usernames: string[], insights: InsightsReader | null) {
+  readonly #sso: { adminGroup: string | null } | null;
+  /** `sso` is null when single sign-on is off, and then what it said before counts for nothing. */
+  constructor(usernames: string[], insights: InsightsReader | null, sso: { adminGroup: string | null } | null) {
     this.#usernames = usernames;
     this.#insights = insights;
+    this.#sso = sso;
   }
+
+  /** Keycloak writes groups as paths, such as "/admins". */
+  #inGroup = (groups: string[]) => {
+    const group = this.#sso?.adminGroup;
+    return Boolean(group) && (groups.includes(group!) || groups.includes(`/${group}`));
+  };
 
   #counts = (person: Person) => person.admin || this.#usernames.includes(person.username);
 
@@ -30,7 +39,7 @@ export class Admins {
     // than its groups. So only the group and ADMINS count, and only for a while.
     if (!(session.shared && sso) && (await this.#asBookOrbitSays(session))) return "admin";
     const named = session.shared !== null && this.#usernames.includes(session.user.username);
-    if (!sso || !(sso.inAdminGroup || named)) return "no";
+    if (!sso || !this.#sso || !(named || this.#inGroup(sso.groups))) return "no";
     return sso.at + PROOF_MS > Date.now() ? "admin" : "expired";
   }
 

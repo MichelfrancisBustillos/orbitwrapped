@@ -78,29 +78,39 @@ docker compose up -d
 
 Open the address you set as `PUBLIC_URL`.
 
-To update, run `docker compose pull`, then the same command again. If you installed version 1.0.0 or 1.1.0, also download `compose.yaml` again and create the folders `themes` and `music` next to it.
+To update, run `docker compose pull`, then the same command again. If you installed a version before 1.4.0, also download `compose.yaml` again, and remove `OTHER_SERVERS=false` from `.env` if you want to change that in the admin console. For 1.0.0 and 1.1.0, create the folders `themes` and `music` next to it too.
 
 ## Settings
 
-All settings go in `.env`.
+Settings go in `.env`. Admins can also change most of them in the [admin console](#admins), where they apply right away, without a restart. Those have a ✓ below.
 
-| Setting | Default | What it does |
-| --- | --- | --- |
-| `BOOKORBIT_URL` | none, required | Your BookOrbit server, as the container reaches it. `localhost` here means the container itself. |
-| `PUBLIC_URL` | `http://localhost:8080` | The exact address people open. Requests from any other address are refused, and share links start with it. |
-| `VERSION` | `latest` | Which release to run, such as `1.0.0`. |
-| `PORT` | `8080` | The port on your machine. |
-| `CPUS`, `MEMORY` | `4`, `4g` | Limits for the container. The renderer uses one worker per CPU and about 1 GB for each. |
-| `ORBITWRAPPED_SECRET` | none | Encrypts saved API keys. Needed for "Keep me signed in", admin runs and single sign-on. At least 32 characters. |
-| `ADMINS` | none | Who is an admin here besides BookOrbit's own admins: BookOrbit usernames, separated by commas, spelled exactly as in BookOrbit. See [Admins](#admins). |
-| `OTHER_SERVERS` | `false` | `true` lets people use OrbitWrapped with their own BookOrbit server. See [Other people's servers](#other-peoples-servers). |
-| `INVITE_CODE` | none | The code people need for that, at least 8 characters. |
-| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | none | Turns on single sign-on. |
-| `OIDC_NAME` | `single sign-on` | The name on the sign-in button. |
-| `OIDC_ADMIN_GROUP` | none | Makes everyone in this group at your provider an admin here. See [Admins](#admins). |
-| `OIDC_GROUPS_CLAIM` | `groups` | Where the ID token lists someone's groups. |
-| `BOOKORBIT_ADMIN_KEY` | none | Lets people make a video without a key of their own. See [Without API keys](#without-api-keys). |
-| `COMPOSE_FILE` | `compose.yaml` | `compose.yaml:compose.gpu.yaml` creates videos on a graphics card. See [Use a graphics card](#use-a-graphics-card). |
+- **What is set in `.env` wins.** The console shows it as locked. Leave it empty in `.env` to manage it in the console.
+- **Secrets saved in the console** are encrypted and never shown again. That, and single sign-on, need `ORBITWRAPPED_SECRET`.
+- **If a setting made in the console locks you out**, set the right value in `.env` and run `docker compose up -d`.
+
+| Setting | Default | Console | What it does |
+| --- | --- | --- | --- |
+| `BOOKORBIT_URL` | none, required | | Your BookOrbit server, as the container reaches it. `localhost` here means the container itself. |
+| `PUBLIC_URL` | `http://localhost:8080` | | The exact address people open. Requests from any other address are refused, and share links start with it. |
+| `VERSION` | `latest` | | Which release to run, such as `1.0.0`. |
+| `PORT` | `8080` | | The port on your machine. |
+| `CPUS`, `MEMORY` | `4`, `4g` | | Limits for the container. The renderer uses one worker per CPU and about 1 GB for each. |
+| `ORBITWRAPPED_SECRET` | none | | Encrypts saved API keys. Needed for "Keep me signed in", admin runs and single sign-on. At least 32 characters. |
+| `ADMINS` | none | ✓ | Who is an admin here besides BookOrbit's own admins: BookOrbit usernames, separated by commas, spelled exactly as in BookOrbit. See [Admins](#admins). |
+| `OTHER_SERVERS` | `false` | ✓ | `true` lets people use OrbitWrapped with their own BookOrbit server. See [Other people's servers](#other-peoples-servers). |
+| `INVITE_CODE` | none | ✓ | The code people need for that, at least 8 characters. |
+| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | none | ✓ | Turns on single sign-on. |
+| `OIDC_NAME` | `single sign-on` | ✓ | The name on the sign-in button. |
+| `OIDC_ADMIN_GROUP` | none | ✓ | Makes everyone in this group at your provider an admin here. See [Admins](#admins). |
+| `OIDC_GROUPS_CLAIM` | `groups` | ✓ | What lists someone's groups. See [Single sign-on](#single-sign-on). |
+| `OIDC_USERNAME_CLAIM` | `preferred_username` | ✓ | What holds the BookOrbit username. |
+| `OIDC_SCOPES` | none | ✓ | What to ask the provider for, separated by spaces. Empty asks for what is usually needed. |
+| `BOOKORBIT_ADMIN_KEY` | none | ✓ | Lets people make a video without a key of their own. See [Without API keys](#without-api-keys). |
+| `SHARING` | `true` | ✓ | `false` removes the Share button and stops new share links. Links people already made work until they end. |
+| `KEEP_DAYS` | `30` | ✓ | How many days videos, share links, uploaded music, collected reading and log entries are kept, from 1 to 365. |
+| `LOG_LEVEL` | `info` | ✓ | How much to log: `error`, `warn`, `info` or `debug`. See [Logs](#logs). |
+| `GPU` | `false` | ✓ | `true` creates videos on a graphics card that the container has been given. |
+| `COMPOSE_FILE` | `compose.yaml` | | `compose.yaml:compose.gpu.yaml` creates videos on a graphics card. This sets `GPU`, which the console then shows as locked. See [Use a graphics card](#use-a-graphics-card). |
 
 Create a secret with:
 
@@ -158,9 +168,16 @@ Videos render one at a time. With 4 CPUs and 4 GB, one took about two minutes on
 
 ### Post it
 
-Select **Share** next to a finished video, wait until it is ready, then select **Choose an app**. The device's own share sheet opens, and you finish the post in the app you pick.
+Select **Share** next to a finished video. The device's own share sheet opens, and you finish the post in the app you pick.
 
-- **Share** only appears over HTTPS, and in browsers that can pass on videos. Firefox can't. Use **Download** there.
+What gets shared depends on the video:
+
+- **The video itself**, for your newest video once the page has loaded it in the background. The page says so next to the button. That needs HTTPS, a browser that can pass on videos (Firefox can't), and a video of up to 50 MB. In data-saver mode nothing is loaded ahead.
+- **A link** in all other cases. Anyone who has it can watch and download the video until it is deleted or you turn the link off. People can only open it if they can reach your `PUBLIC_URL`. Without a share sheet, the link is copied instead.
+
+Good to know:
+
+- An admin can turn sharing off for everyone. **Download** always works.
 - Which apps are offered is up to the device and the apps.
 - Once a video is posted, OrbitWrapped can't take it back.
 - If you uploaded your own music, the app you post to may mute or block the video because of its copyright. The included tracks are free to use.
@@ -282,7 +299,7 @@ Admins get an **Admin** link at the top of the page. There are three ways to bec
 - **With a key, BookOrbit only says that someone is an admin when the key has Administrator access.** With an ordinary key, a BookOrbit admin is a normal user here. A key with that access can read everything an admin can, so give it Read access and a short lifetime, or use one of the other ways.
 - **Signing in with a password** is offered when you set up [Without API keys](#without-api-keys).
 - **You don't need single sign-on.** The console works the same for admins who sign in with a key or a password. Without `ORBITWRAPPED_SECRET`, only [admin runs](#admin-runs) are missing, because they use saved keys.
-- **The group has to be in the ID token**, spelled exactly the same, as one name or a list of names. Authentik does this by default. If your provider uses another claim than `groups`, set `OIDC_GROUPS_CLAIM`.
+- **The provider has to send the group**, spelled exactly the same. If yours uses another claim than `groups`, set `OIDC_GROUPS_CLAIM`. See [Single sign-on](#single-sign-on).
 - **An hour after signing in**, opening the admin page sends people through single sign-on again to check that they are still in the group. Most providers do this without asking for anything. The same goes for people in `ADMINS` who use single sign-on without a key.
 - **People from other servers** are never admins.
 
@@ -290,11 +307,27 @@ In the admin console, admins can:
 
 - **Add and remove themes and music** that everyone on your site can use. They end up in the [folders described above](#add-themes-and-music). Only what was added can be removed, and finished videos stay.
 - **Download any theme as a zip**, to share it or to start one of their own.
-- **See who uses the site.**
+- **See who uses the site**, and [what happened on it](#logs).
+- **Change the site's [settings](#settings)**, including single sign-on and who else is an admin.
 
-Everyone who becomes an admin can add themes, and themes contain code. Read [Only add themes you trust](#only-add-themes-you-trust) first.
+Only make people admins if you trust them with all of that. Someone who can change single sign-on decides who may sign in as whom. Themes also contain code. Read [Only add themes you trust](#only-add-themes-you-trust) first.
 
 The list of people shows everyone who has signed in, whether with a key, a password or single sign-on: their name, username, first and last sign-in, whether they created a video, and whether they exported it, which means downloaded it or made a share link. It never shows what they read, or their keys.
+
+### Logs
+
+**Logs** in the console shows what happened on the server, latest first: sign-ins, videos created, shared and deleted, admin runs, and changes to settings, themes and music. It names the person who did it, but never what someone reads, a key, a password or a share link.
+
+`LOG_LEVEL` decides what gets recorded:
+
+| Level | What it adds |
+| --- | --- |
+| `error` | Things that failed on the server |
+| `warn` | Refused sign-ins, changed settings, files that can't be used |
+| `info` | What people do |
+| `debug` | Every request, with its path, result and duration |
+
+The console keeps the latest 5000 entries, for `KEEP_DAYS` at most, and shows 500 at a time. `docker compose logs orbitwrapped` shows the same, with more detail about errors. That detail can include book titles.
 
 ## Admin runs
 
@@ -326,7 +359,7 @@ What the app does to keep this safe:
 
 What you should do:
 
-- **Set an `INVITE_CODE`** and share it with the people you mean. Changing it signs out everyone who saved a session from another server, once the app restarts.
+- **Set an `INVITE_CODE`** and share it with the people you mean. Changing it signs out everyone who saved a session from another server, right away.
 - **Keep the app apart from the rest of your network**, for example on its own VLAN or a small rented server, with a firewall that only lets it reach the internet and your BookOrbit. Then a mistake in the app's own checks doesn't open your network.
 - **Use a reverse proxy with HTTPS**, and don't open the app's own port to the internet. The limits rely on the visitor's address, which the app takes from the end of the `X-Forwarded-For` header. If there is another proxy in front of yours, such as Cloudflare, have yours pass on the visitor's real address. Otherwise all visitors share one limit.
 - **Know that your address is visible.** Every server the app connects to sees the public IP address it comes from, even when your site is behind Cloudflare.
@@ -337,8 +370,33 @@ People trust you with a read-only key when they use this. Tell them who you are.
 
 Single sign-on is optional. Without it, people sign in with their own BookOrbit API key and get the full video, and everything else works too: saved sign-ins, share links, admin runs and a graphics card. People can also sign in with their BookOrbit password if you set up [Without API keys](#without-api-keys).
 
-1. In your provider, create a confidential OAuth2/OpenID Connect client with the redirect address `<PUBLIC_URL>/auth/callback`. ID tokens must be signed with RS256 or ES256.
-2. Set `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and `ORBITWRAPPED_SECRET`. For Authentik, the issuer looks like `https://auth.example.com/application/o/orbitwrapped/`.
+It works with any provider that supports OpenID Connect with the authorization code flow. SAML, LDAP and GitHub's OAuth don't fit. For those, put a provider such as Authentik, Keycloak or Dex in between.
+
+1. In your provider, create an OAuth2/OpenID Connect client (often called a web app) with the redirect address `<PUBLIC_URL>/auth/callback`.
+2. Set `ORBITWRAPPED_SECRET` in `.env`.
+3. Set `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`, in `.env` or in the admin console under **Single sign-on**.
+
+This is what the issuer looks like, and what else each provider needs. Only Authentik has been used for real. The rest follows each provider's documentation and is tested with a stand-in, so please open an issue if something is off.
+
+| Provider | `OIDC_ISSUER` | For admin groups, and other notes |
+| --- | --- | --- |
+| Authentik | `https://auth.example.com/application/o/<slug>/` | Works as is. |
+| Authelia | `https://auth.example.com` | Allow the scopes `openid`, `profile` and `groups` for the client. |
+| Keycloak | `https://auth.example.com/realms/<realm>` | Add a "Group Membership" mapper named `groups`. Or use roles with `OIDC_GROUPS_CLAIM=realm_access.roles`, and have the mapper add them to the ID token or user info. |
+| Zitadel | `https://<instance>.zitadel.cloud` or your own address | Uses roles: `OIDC_GROUPS_CLAIM=urn:zitadel:iam:org:project:roles` and `OIDC_SCOPES=openid profile urn:zitadel:iam:org:project:roles`. |
+| Pocket ID | `https://id.example.com` | Works as is. |
+| Kanidm | `https://idm.example.com/oauth2/openid/<client>` | Map the `groups` scope for the client. Groups look like `admins@idm.example.com`. |
+| Microsoft Entra ID | `https://login.microsoftonline.com/<tenant ID>/v2.0` | One tenant only, not `common`. Turn on the groups claim, and use the group's object ID. |
+| Google | `https://accounts.google.com` | Has no groups. |
+| Okta | `https://<org>.okta.com` or `…/oauth2/default` | Add a `groups` claim to the ID token. |
+| Auth0 | `https://<tenant>.auth0.com/` | Add a claim with an Action, such as `https://example.com/roles`, and name it in `OIDC_GROUPS_CLAIM`. |
+| GitLab | `https://gitlab.com` or your own address | Groups are full paths, such as `team/admins`, in `groups`. |
+| Amazon Cognito | `https://cognito-idp.<region>.amazonaws.com/<pool ID>` | `OIDC_GROUPS_CLAIM=cognito:groups` and `OIDC_USERNAME_CLAIM=cognito:username`. |
+
+- **Usernames** are read from `preferred_username`. Entra ID sends an email address there, and Google and Auth0 may send nothing. If that doesn't match the BookOrbit username, people link their own API key once, which always works.
+- **A client without a secret** (public client) works too. Leave `OIDC_CLIENT_SECRET` empty.
+- **What isn't in the ID token** is looked up in the provider's user info.
+- **`OIDC_GROUPS_CLAIM` and `OIDC_USERNAME_CLAIM`** can be a claim's exact name or a path with dots.
 
 People paste their BookOrbit key once, the first time they sign in. After that, single sign-on is enough. Saved keys are matched by the provider's permanent ID, never by name or email. Signing in with a key keeps working too.
 
@@ -347,7 +405,7 @@ People paste their BookOrbit key once, the first time they sign in. After that, 
 People can also make a video from what they already share with BookOrbit's admins. They never see a key. You need one BookOrbit admin's key for this:
 
 1. As a BookOrbit admin, open **Settings > You > API keys** and create a key with **Read and write** access, the **View user activity** permission and all libraries. Write access is needed because BookOrbit records every view of someone's insights.
-2. Set the key as `BOOKORBIT_ADMIN_KEY` in `.env`, make sure only you can read that file (`chmod 600 .env`), and run `docker compose up -d`. The key stops working when it expires, so replace it before then.
+2. Save the key in the admin console under **Without API keys**. Or set it as `BOOKORBIT_ADMIN_KEY` in `.env`, make sure only you can read that file (`chmod 600 .env`), and run `docker compose up -d`. The key stops working when it expires, so replace it before then.
 
 People then prove who they are in one of two ways:
 
@@ -380,12 +438,14 @@ Anyone can still add their own key on their page to get everything.
 
 ## Privacy
 
+- **Secrets that admins save in the console** are encrypted with your secret too.
 - **API keys** stay in memory unless someone chooses to save theirs or an admin adds one. Saved keys are encrypted with your secret. Whoever runs the server holds that secret, so people have to trust them with a read-only key.
 - **BookOrbit passwords**, if someone signs in with one, are passed to your BookOrbit once and never saved or logged.
 - **The admin key**, if you set one, is only used to look up the person signing in, read what they share, and fetch the authors and covers of those books.
 - **Admins can see who has signed in**: name, username, first and last sign-in, and whether they created and exported a video. That list is kept until you delete the data. It never holds titles, reading data or keys.
 - **Hidden books** are never named or shown, and don't count toward top authors. They still count in totals such as books finished and hours.
-- **Videos, share links, uploaded music and collected reading** are deleted after 30 days, and previews after about a day. The name, hidden books, hidden scenes, and left-out types and libraries someone last chose are kept.
+- **Admins also see a [log](#logs)** of what people do here, such as signing in, creating, sharing or deleting a video.
+- **Videos, share links, uploaded music, collected reading and log entries** are deleted after 30 days, or the number an admin sets, and previews after about a day. The name, hidden books, hidden scenes, and left-out types and libraries someone last chose are kept.
 - **Share links** let anyone who has them watch and download. Pages ask search engines not to list them. The owner can turn a link off at any time. Apps where someone pastes a link show the name in the video and the year, and may keep showing them after the link ends.
 - **Outside connections** go only to your BookOrbit server and, if you use them, your sign-in provider and the servers people bring. Rendering happens inside the container, without network access.
 
@@ -400,7 +460,7 @@ Everything is stored in the `data` volume, except added themes and music, which 
 | "This BookOrbit server lacks something OrbitWrapped needs" | Update BookOrbit to 3.13.0 or newer. |
 | "BookOrbit didn't accept that key" | The key may be incomplete, expired or revoked, its owner may have lost the "Create API keys" permission, or API keys may be turned off on the server. |
 | "No BookOrbit server answered there" | The other server must be reachable from the internet over `https://` with a valid certificate. The reason isn't shown to visitors on purpose. |
-| No **Admin** link | A BookOrbit admin needs a key with Administrator access, or has to sign in with their BookOrbit password. A name in `ADMINS` must match the BookOrbit username exactly, including capitals. For `OIDC_ADMIN_GROUP`, the log says if the ID token has no groups. |
+| No **Admin** link | A BookOrbit admin needs a key with Administrator access, or has to sign in with their BookOrbit password. A name in `ADMINS` must match the BookOrbit username exactly, including capitals. For `OIDC_ADMIN_GROUP`, the log says if the provider sent no groups. |
 | "BookOrbit didn't accept that username and password" | Try the same ones in BookOrbit. People who only sign in there through a provider have no password. |
 | "Single sign-on didn't work" | The reason is in the log: `docker compose logs orbitwrapped` |
 | "To make your video, share your reading insights first" | Turn on Insight sharing in BookOrbit. See [Without API keys](#without-api-keys). |

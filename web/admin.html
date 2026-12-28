@@ -14,16 +14,26 @@
   <span id="account"><a class="quiet" href="/">My video</a></span>
 </header>
 
-<main id="admin">
-  <h1>Admin console</h1>
-  <p class="error" id="page-error" role="alert"></p>
-  <div id="admin-body" hidden>
+<div id="admin">
+  <nav id="sections" aria-label="Admin console">
+    <div><h2>Videos</h2><a href="#create">Create videos</a></div>
+    <div><h2>Content</h2><a href="#theme-files">Themes</a><a href="#music-files">Music</a></div>
+    <div><h2>People</h2><a href="#signed-in">Who signed in</a><a href="#admins">Admins</a></div>
+    <div><h2>Settings</h2><a href="#sharing">Sharing and storage</a><a href="#sign-on">Single sign-on</a><a href="#keyless">Without API keys</a><a href="#servers">Other servers</a><a href="#graphics">Graphics card</a></div>
+    <div><h2>Server</h2><a href="#logs">Logs</a></div>
+  </nav>
+  <div id="section-picker"><label for="section">Section</label><select id="section"></select></div>
+  <main>
+    <p class="error" id="page-error" role="alert"></p>
+    <p class="error" id="settings-problem" role="alert"></p>
+    <div id="admin-body" hidden>
+    <section class="page" id="page-create" hidden>
+      <h1>Create videos</h1>
     <section id="no-runs" hidden>
-      <h2>Create videos for people</h2>
       <p class="hint">This needs the ORBITWRAPPED_SECRET setting, which encrypts the keys it uses. The README says how to create one. Everything else here works without it.</p>
     </section>
     <section id="runs">
-      <h2>Create videos for people</h2>
+      <h2>People</h2>
       <p class="hint">People who join on their own page keep their video to themselves. You can watch and share the videos of people you add.</p>
       <label class="check" id="all-row"><input id="all" type="checkbox" checked> <span>Everyone</span></label>
       <div id="people"></div>
@@ -49,18 +59,24 @@
       <p class="error" role="alert"></p>
     </form>
     <section id="videos" hidden><h2>Videos</h2><ul></ul></section>
-    <section>
-      <h2>Themes</h2>
+    </section>
+    <section class="page" id="page-theme-files" hidden>
+      <h1>Themes</h1>
       <p class="hint">Everyone can choose these. Download one as a zip to share it or to start your own.</p>
-      <div id="themes"></div>
+      <div id="theme-list"></div>
       <label class="quiet file">Add a theme<input id="theme-file" type="file" accept=".zip,application/zip"></label>
       <p class="hint">A zip of up to 40 MB. A theme with the same id as one you added replaces it. Themes contain code, so only add ones from people you trust.</p>
       <p class="error" id="theme-error" role="alert"></p>
+      <div class="problems" data-kind="theme" hidden>
+        <h2>Files that can't be used</h2>
+        <p class="hint">These are in the themes folder, but nobody can choose them.</p>
+        <ul></ul>
+      </div>
     </section>
-    <section>
-      <h2>Music</h2>
+    <section class="page" id="page-music-files" hidden>
+      <h1>Music</h1>
       <p class="hint">Everyone can choose these. Only add music you may share.</p>
-      <div id="tracks"></div>
+      <div id="track-list"></div>
       <details>
         <summary>Add a track</summary>
         <form id="track-form">
@@ -74,22 +90,172 @@
         </form>
       </details>
       <p class="error" id="track-error" role="alert"></p>
+      <div class="problems" data-kind="track" hidden>
+        <h2>Files that can't be used</h2>
+        <p class="hint">These are in the music folder, but nobody can choose them.</p>
+        <ul></ul>
+      </div>
     </section>
-    <section id="problems" hidden>
-      <h2>Files that can't be used</h2>
-      <p class="hint">These are in the themes or music folder, but nobody can choose them.</p>
-      <ul></ul>
-    </section>
-    <section>
-      <h2>Everyone who signed in</h2>
+    <section class="page" id="page-signed-in" hidden>
+      <h1>Who signed in</h1>
       <p class="hint">This never shows what someone read. A video counts as exported once its owner downloaded it or made a share link.</p>
       <table id="readers">
         <thead><tr><th scope="col">Name</th><th scope="col">First sign-in</th><th scope="col">Last sign-in</th><th scope="col">Created a video</th><th scope="col">Exported it</th></tr></thead>
         <tbody></tbody>
       </table>
     </section>
-  </div>
-</main>
+    <section class="page" id="page-admins" hidden>
+      <h1>Admins</h1>
+      <form class="settings">
+        <p class="hint">BookOrbit's own admins are always admins here, when they sign in with a key that has Administrator access or with their password. Admins can change every setting here and see everything in this console.</p>
+        <div class="setting" data-setting="ADMINS">
+          <label for="ADMINS">Usernames</label>
+          <input id="ADMINS" type="text" autocomplete="off" spellcheck="false" aria-describedby="ADMINS-hint">
+          <p class="hint" id="ADMINS-hint">BookOrbit usernames, separated by commas, spelled exactly as in BookOrbit.</p>
+        </div>
+        <div class="setting" data-setting="OIDC_ADMIN_GROUP">
+          <label for="OIDC_ADMIN_GROUP">Admin group</label>
+          <input id="OIDC_ADMIN_GROUP" type="text" autocomplete="off" spellcheck="false" aria-describedby="OIDC_ADMIN_GROUP-hint">
+          <p class="hint" id="OIDC_ADMIN_GROUP-hint">Everyone in this group at your sign-in provider is an admin. Needs single sign-on.</p>
+        </div>
+        <button class="button">Save</button>
+        <p class="error" role="alert"></p>
+        <p class="saved" role="status"></p>
+      </form>
+    </section>
+    <section class="page" id="page-sharing" hidden>
+      <h1>Sharing and storage</h1>
+      <form class="settings">
+        <p class="hint">Applies to everyone on this site.</p>
+        <div class="setting" data-setting="SHARING">
+          <label class="check"><input type="checkbox"> <span>Let people share videos<small>Turn this off to stop new links and remove the Share button. Links people already made keep working until they end. Downloading always works.</small></span></label>
+        </div>
+        <div class="setting" data-setting="KEEP_DAYS">
+          <label for="KEEP_DAYS">Keep videos for this many days</label>
+          <input id="KEEP_DAYS" type="number" autocomplete="off" spellcheck="false" aria-describedby="KEEP_DAYS-hint" min="1" max="365" step="1">
+          <p class="hint" id="KEEP_DAYS-hint">From 1 to 365. Then the video is deleted with its link, and so are uploaded music, collected reading and log entries of that age.</p>
+        </div>
+        <button class="button">Save</button>
+        <p class="error" role="alert"></p>
+        <p class="saved" role="status"></p>
+      </form>
+    </section>
+    <section class="page" id="page-sign-on" hidden>
+      <h1>Single sign-on</h1>
+      <form class="settings">
+        <p class="hint">Works with any provider that supports OpenID Connect, such as Authentik, Authelia, Keycloak, Zitadel, Pocket ID, Entra ID, Google, Okta or Auth0. The README has notes for each.</p>
+        <div>
+          <label for="redirect-uri">Redirect address for your provider</label>
+          <div class="link"><input id="redirect-uri" readonly><button type="button" class="quiet" id="copy-redirect">Copy</button></div>
+        </div>
+        <div class="setting" data-setting="OIDC_ISSUER">
+          <label for="OIDC_ISSUER">Issuer</label>
+          <input id="OIDC_ISSUER" type="text" autocomplete="off" spellcheck="false" aria-describedby="OIDC_ISSUER-hint" inputmode="url">
+          <p class="hint" id="OIDC_ISSUER-hint">The provider's address, without /.well-known/openid-configuration. Empty turns single sign-on off.</p>
+        </div>
+        <div class="setting" data-setting="OIDC_CLIENT_ID">
+          <label for="OIDC_CLIENT_ID">Client ID</label>
+          <input id="OIDC_CLIENT_ID" type="text" autocomplete="off" spellcheck="false">
+        </div>
+        <div class="setting" data-setting="OIDC_CLIENT_SECRET">
+          <label for="OIDC_CLIENT_SECRET">Client secret</label>
+          <input id="OIDC_CLIENT_SECRET" type="password" autocomplete="off" spellcheck="false" aria-describedby="OIDC_CLIENT_SECRET-hint">
+          <p class="hint" id="OIDC_CLIENT_SECRET-hint">Leave empty only for a public client.</p>
+        </div>
+        <div class="setting" data-setting="OIDC_NAME">
+          <label for="OIDC_NAME">Name on the sign-in button</label>
+          <input id="OIDC_NAME" type="text" autocomplete="off" spellcheck="false">
+        </div>
+        <details>
+          <summary>For providers that name things differently</summary>
+        <div class="setting" data-setting="OIDC_USERNAME_CLAIM">
+          <label for="OIDC_USERNAME_CLAIM">Username claim</label>
+          <input id="OIDC_USERNAME_CLAIM" type="text" autocomplete="off" spellcheck="false" aria-describedby="OIDC_USERNAME_CLAIM-hint">
+          <p class="hint" id="OIDC_USERNAME_CLAIM-hint">What holds the BookOrbit username. Only use something people can't change themselves.</p>
+        </div>
+        <div class="setting" data-setting="OIDC_GROUPS_CLAIM">
+          <label for="OIDC_GROUPS_CLAIM">Groups claim</label>
+          <input id="OIDC_GROUPS_CLAIM" type="text" autocomplete="off" spellcheck="false" aria-describedby="OIDC_GROUPS_CLAIM-hint">
+          <p class="hint" id="OIDC_GROUPS_CLAIM-hint">What lists someone's groups, such as realm_access.roles for Keycloak roles.</p>
+        </div>
+        <div class="setting" data-setting="OIDC_SCOPES">
+          <label for="OIDC_SCOPES">Scopes</label>
+          <input id="OIDC_SCOPES" type="text" autocomplete="off" spellcheck="false" aria-describedby="OIDC_SCOPES-hint">
+          <p class="hint" id="OIDC_SCOPES-hint">Separated by spaces. Empty asks for what is usually needed.</p>
+        </div>
+        </details>
+        <button class="button">Save</button>
+        <p class="error" role="alert"></p>
+        <p class="saved" role="status"></p>
+      </form>
+    </section>
+    <section class="page" id="page-keyless" hidden>
+      <h1>Without API keys</h1>
+      <form class="settings">
+        <p class="hint">With one BookOrbit admin's key, people can sign in with their BookOrbit password or single sign-on, and make a video from the insights they share.</p>
+        <div class="setting" data-setting="BOOKORBIT_ADMIN_KEY">
+          <label for="BOOKORBIT_ADMIN_KEY">BookOrbit admin key</label>
+          <input id="BOOKORBIT_ADMIN_KEY" type="password" autocomplete="off" spellcheck="false" aria-describedby="BOOKORBIT_ADMIN_KEY-hint">
+          <p class="hint" id="BOOKORBIT_ADMIN_KEY-hint">Needs Read and write access, the View user activity permission and all libraries.</p>
+        </div>
+        <button class="button">Save</button>
+        <p class="error" role="alert"></p>
+        <p class="saved" role="status"></p>
+      </form>
+    </section>
+    <section class="page" id="page-servers" hidden>
+      <h1>Other servers</h1>
+      <form class="settings">
+        <p class="hint">Lets people use this site with their own BookOrbit server. Read about the risks in the README first.</p>
+        <div class="setting" data-setting="OTHER_SERVERS">
+          <label class="check"><input type="checkbox"> <span>Let people bring their own server<small></small></span></label>
+        </div>
+        <div class="setting" data-setting="INVITE_CODE">
+          <label for="INVITE_CODE">Invite code</label>
+          <input id="INVITE_CODE" type="password" autocomplete="off" spellcheck="false" aria-describedby="INVITE_CODE-hint">
+          <p class="hint" id="INVITE_CODE-hint">People need it to use their own server. At least 8 characters. Empty lets anyone in. Changing it signs them out.</p>
+        </div>
+        <button class="button">Save</button>
+        <p class="error" role="alert"></p>
+        <p class="saved" role="status"></p>
+      </form>
+    </section>
+    <section class="page" id="page-graphics" hidden>
+      <h1>Graphics card</h1>
+      <form class="settings">
+        <p class="hint">An NVIDIA card can create videos faster. The container has to be given the card first, as the README describes.</p>
+        <div class="setting" data-setting="GPU">
+          <label class="check"><input type="checkbox"> <span>Create videos on the graphics card<small></small></span></label>
+        </div>
+        <p class="error" id="gpu-problem" role="status"></p>
+        <button class="button">Save</button>
+        <p class="error" role="alert"></p>
+        <p class="saved" role="status"></p>
+      </form>
+    </section>
+    <section class="page" id="page-logs" hidden>
+      <h1>Logs</h1>
+      <form class="settings">
+        <p class="hint">Who did what on this server. Never what someone reads, a key, a password or a share link. The container's own log has more about errors.</p>
+        <div class="setting" data-setting="LOG_LEVEL">
+          <label for="LOG_LEVEL">What to record from now on</label>
+          <select id="LOG_LEVEL"><option value="error">Errors</option><option value="warn">Warnings and errors</option><option value="info">Actions, warnings and errors</option><option value="debug">Everything, with each request</option></select>
+        </div>
+        <button class="button">Save</button>
+        <p class="error" role="alert"></p>
+        <p class="saved" role="status"></p>
+      </form>
+      <div class="bar">
+        <div><label for="log-shown">Show</label><select id="log-shown"><option value="error">Errors</option><option value="warn">Warnings and errors</option><option value="info">Actions, warnings and errors</option><option value="debug">Everything, with each request</option></select></div>
+        <button type="button" class="quiet" id="log-reload">Reload</button>
+      </div>
+      <p class="error" id="log-error" role="alert"></p>
+      <p class="hint" id="log-empty" hidden>Nothing yet.</p>
+      <ol id="log"></ol>
+    </section>
+    </div>
+  </main>
+</div>
 <script src="/common.js"></script>
 <script src="/admin.js"></script>
 </body>

@@ -326,6 +326,7 @@ async function loadVideos() {
   if (JSON.stringify(videos) !== showing) $("#videos ul").replaceChildren(...videos.map((v) => videoRow(v, loadVideos)));
   showing = JSON.stringify(videos);
   updateRender();
+  void loadAhead(videos);
   poll();
 }
 async function poll() {

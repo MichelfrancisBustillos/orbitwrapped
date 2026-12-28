@@ -5,6 +5,7 @@ export type JobStatus = "preparing" | "queued" | "rendering" | "done" | "failed"
 export type Job = { id: string; user_id: number; year: number; name: string; status: JobStatus; progress: number; attempts: number; project: string; created_at: number; finished_at: number | null } & RunJob;
 /** Set for videos of admin runs. `admin_visible` lets admins watch and share it, for people an admin added. */
 type RunJob = { in_run: number; person: string; theme: string | null; music: string | null; problem: string | null; admin_visible: number };
+export type LogEntry = { id: number; at: number; level: string; message: string };
 export type Share = { token: string; job_id: string; expires_at: number };
 export type SavedSession = { token_hash: string; server: string; pass: string; user_id: number; user_name: string; username: string; api_key: string; expires_at: number };
 export type Link = { user_id: number; user_name: string; username: string; api_key: string; origin: "self" | "admin"; in_runs: number; subject: string | null; problem: string | null };
@@ -38,6 +39,8 @@ const SCHEMA = `
     made_video INTEGER NOT NULL, exported INTEGER NOT NULL
   );
   CREATE TABLE IF NOT EXISTS choices (user_id INTEGER PRIMARY KEY, choices TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS log (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, level TEXT NOT NULL, message TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS uploads (user_id INTEGER PRIMARY KEY, name TEXT NOT NULL, created_at INTEGER NOT NULL);
 `;
 
@@ -77,6 +80,17 @@ export class Store {
   /** Everyone who has signed in, whoever was here last first. */
   people = () => this.#all<KnownPerson>("SELECT people.*, server FROM people JOIN accounts ON accounts.id = user_id ORDER BY last_at DESC");
 
+  /** For the log. Someone an admin added may never have signed in. */
+  usernameOf = (userId: number) => this.#all<{ username: string }>("SELECT username FROM people WHERE user_id = ?1 UNION ALL SELECT username FROM links WHERE user_id = ?1 LIMIT 1", userId)[0]?.username ?? "someone";
+
+  addLogEntry(level: string, message: string, most: number) {
+    this.#run("INSERT INTO log (at, level, message) VALUES (?, ?, ?)", Date.now(), level, message);
+    this.#run("DELETE FROM log WHERE id <= (SELECT MAX(id) FROM log) - ?", most);
+  }
+  /** The latest entries of these levels, latest first. */
+  logEntries = (levels: readonly string[], most: number) => this.#all<LogEntry>(`SELECT * FROM log WHERE level IN (${levels.map(() => "?").join(", ")}) ORDER BY id DESC LIMIT ?`, ...levels, most);
+  deleteLogBefore = (time: number) => this.#run("DELETE FROM log WHERE at < ?", time);
+
   addJob(job: Pick<Job, "id" | "user_id" | "year" | "name" | "project">) {
     this.#run("INSERT INTO jobs (id, user_id, year, name, project, created_at) VALUES (?, ?, ?, ?, ?, ?)", job.id, job.user_id, job.year, job.name, job.project, Date.now());
   }
@@ -107,6 +121,17 @@ export class Store {
   share = (token: string) => this.#all<Share>("SELECT * FROM shares WHERE token = ? AND expires_at > ?", token, Date.now())[0];
   jobShare = (jobId: string) => this.#all<Share>("SELECT * FROM shares WHERE job_id = ? AND expires_at > ?", jobId, Date.now())[0];
   deleteShare = (jobId: string) => this.#run("DELETE FROM shares WHERE job_id = ?", jobId);
+
+  /** Links end when their video is deleted, also after the time videos are kept has changed. */
+  setShareLife = (keepMs: number) => this.#run("UPDATE shares SET expires_at = (SELECT finished_at FROM jobs WHERE id = job_id) + ?", keepMs);
+
+  /** What admins chose in the console. Secrets are sealed. */
+  settings = () => this.#all<{ name: string; value: string }>("SELECT * FROM settings");
+  setSetting(name: string, value: string | null) {
+    if (value === null) this.#run("DELETE FROM settings WHERE name = ?", name);
+    else this.#run("INSERT OR REPLACE INTO settings VALUES (?, ?)", name, value);
+  }
+  clearSettings = () => this.#run("DELETE FROM settings");
 
   saveSession = (s: SavedSession) => this.#run("INSERT INTO sessions (token_hash, server, pass, user_id, user_name, username, api_key, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", s.token_hash, s.server, s.pass, s.user_id, s.user_name, s.username, s.api_key, s.expires_at);
   savedSession = (hash: string) => this.#all<SavedSession>("SELECT * FROM sessions WHERE token_hash = ? AND expires_at > ?", hash, Date.now())[0];

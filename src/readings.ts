@@ -15,8 +15,9 @@ const GUESTS_AT_ONCE = 4;
 export class Readings {
   readonly #running = new Map<string, State>();
   readonly #usersDir: string;
-  readonly #insights: InsightsReader | null;
-  constructor(usersDir: string, insights: InsightsReader | null) {
+  /** Admins can change the key it uses at any time. */
+  readonly #insights: () => InsightsReader | null;
+  constructor(usersDir: string, insights: () => InsightsReader | null) {
     this.#usersDir = usersDir;
     this.#insights = insights;
   }
@@ -42,9 +43,9 @@ export class Readings {
     const dir = this.#dir(reader, year);
     if (this.#running.get(dir)?.state === "loading") return;
     if (guest && this.#guests >= GUESTS_AT_ONCE) throw new HttpError(503, "Many people are collecting their reading right now. Try again in a few minutes.");
+    const fetched = shared ? this.#insights()!.read(shared.person, year) : fetchReading(api.within(GIVE_UP_MS), year);
     if (guest) this.#guests++;
     this.#running.set(dir, { state: "loading" });
-    const fetched = shared ? this.#insights!.read(shared.person, year) : fetchReading(api.within(GIVE_UP_MS), year);
     fetched.then(
       (reading) => {
         rmSync(dir, { recursive: true, force: true });
