@@ -26,6 +26,10 @@ OrbitWrapped is a small self-hosted web app that sits next to your BookOrbit ser
 
 ![Five scenes of the Cover Story theme: the year above a fan of covers, a wall of finished books, time spent split on a cover, the top author with their covers, and every reading day uncovering a piece of one.](docs/images/covers.jpg)
 
+**Transit Map**
+
+![Five scenes of the Transit Map theme: the year as four route bullets, a stop for each of 47 finished books, genres as branching lines, the reading type as a large bullet, and the year on a departure board.](docs/images/transit.jpg)
+
 The books, authors and covers in these pictures are invented.
 
 ## What it does
@@ -291,5 +295,6 @@ The bundled music is dedicated to the public domain (CC0). Thank you to its arti
 - [Rhythm Factory](https://opengameart.org/content/rhythm-factory) by Zane Little Music
 - [Chill lofi inspired](https://opengameart.org/content/chill-lofi-inspired) by omfgdude
 - [Mocha Frapp](https://opengameart.org/content/mocha-frapp) by Alex McCulloch (Pro Sensory)
+- [Midnight Cruiser](https://opengameart.org/content/midnight-cruiser) by Zane Little Music
 
 BookOrbit and Spotify are names of their respective owners.
