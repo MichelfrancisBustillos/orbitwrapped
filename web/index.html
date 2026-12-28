@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OrbitWrapped</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<header>
+  <img src="/icon.svg" alt="" width="36" height="36">
+  <strong>OrbitWrapped</strong>
+  <span id="account" hidden><span id="who"></span><a class="quiet" id="admin-link" href="/admin" hidden>Admin</a><button class="quiet" id="sign-out">Sign out</button></span>
+</header>
+
+<main id="sign-in" hidden>
+  <h1>Your reading year, as a video</h1>
+  <p id="sso" hidden><a class="button" href="/auth/sso"></a></p>
+  <div id="linking" hidden>
+    <p>You're signed in as <strong></strong>. Paste your BookOrbit key once to link it. It is saved on this server, encrypted, so next time you only need to sign in.</p>
+    <button type="button" class="quiet" id="cancel-linking">Use a different account</button>
+  </div>
+  <form id="key-form">
+    <div id="server-row" hidden>
+      <label for="server">BookOrbit address</label>
+      <input id="server" inputmode="url" autocomplete="url" autocapitalize="none" spellcheck="false" maxlength="200" placeholder="https://books.example.com" required disabled aria-describedby="server-help">
+      <p id="server-help" class="hint" hidden>Your server has to be reachable from the internet over https. Your key passes through this site, so only continue if you trust whoever runs it.</p>
+    </div>
+    <div id="code-row" hidden>
+      <label for="code">Invite code</label>
+      <input id="code" autocomplete="off" autocapitalize="none" spellcheck="false" required disabled aria-describedby="code-help">
+      <p id="code-help" class="hint">From whoever runs this site.</p>
+    </div>
+    <label for="key">BookOrbit API key</label>
+    <input id="key" type="password" autocomplete="off" spellcheck="false" required aria-describedby="key-help">
+    <p id="key-help" class="hint">In BookOrbit, open Settings, You, API keys. Create a key with Read access and no permissions.</p>
+    <label class="check" id="remember-row" hidden><input id="remember" type="checkbox"> <span>Keep me signed in on this device<small>Saves your key on this server, encrypted, until you sign out.</small></span></label>
+    <button class="button">Sign in</button>
+    <p class="error" role="alert"></p>
+  </form>
+</main>
+
+<main id="studio" hidden>
+  <section id="preview-side" aria-label="Preview">
+    <div id="phone"><p id="preview-note" role="status"></p></div>
+    <button class="button" id="render" disabled>Create video</button>
+    <p class="error" id="render-error" role="alert"></p>
+  </section>
+
+  <div id="settings-side">
+    <form id="settings">
+      <div class="pair">
+        <div><label for="year">Year</label><select id="year"></select></div>
+        <div><label for="name">Name in the video</label><input id="name" maxlength="40" autocomplete="off"></div>
+      </div>
+      <div id="theme-row" hidden><label for="theme">Theme</label><select id="theme"></select></div>
+      <div>
+        <label for="music">Music</label>
+        <select id="music"></select>
+        <label class="quiet file">Upload your own<input id="upload" type="file" accept=".mp3,.wav,.flac,.ogg,.m4a,.aac,audio/*"></label>
+        <p class="error" id="music-error" role="alert"></p>
+      </div>
+      <fieldset><legend>Scenes</legend><p class="hint">Scenes without enough reading behind them are left out.</p><div id="scenes" class="columns"></div></fieldset>
+      <details id="left-out" hidden>
+        <summary>Leave out <span id="left-out-count"></span></summary>
+        <p class="hint">What you leave out doesn't count at all, not even in your totals.</p>
+        <fieldset id="types-row"><legend>Book types</legend><div id="types" class="columns"></div></fieldset>
+        <fieldset id="libraries-row"><legend>Libraries</legend><div id="libraries" class="columns"></div></fieldset>
+        <p class="hint" id="goal-note">Your reading goal isn't shown when finished books are left out, because BookOrbit counts them all toward it.</p>
+      </details>
+      <details>
+        <summary>Hide books <span id="hidden-count"></span></summary>
+        <p class="hint">Hidden books are never named or shown. They still count in your totals.</p>
+        <input id="book-search" type="search" placeholder="Search title or author" aria-label="Search books">
+        <div id="books"></div>
+      </details>
+      <button type="button" class="quiet" id="refresh">Reload my reading from BookOrbit</button>
+    </form>
+
+    <section id="access" hidden>
+      <label class="check" id="runs-row"><input id="in-runs" type="checkbox"> <span>Include me in admin runs<small id="runs-help"></small></span></label>
+      <p id="sso-row"><span class="hint" id="sso-name"></span> <button class="quiet" id="unlink">Erase it</button></p>
+      <p class="error" role="alert"></p>
+    </section>
+
+    <section id="videos" hidden><h2>Your videos</h2><ul></ul></section>
+  </div>
+</main>
+<script src="/common.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

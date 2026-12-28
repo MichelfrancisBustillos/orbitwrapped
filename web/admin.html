@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin runs, OrbitWrapped</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<header>
+  <img src="/icon.svg" alt="" width="36" height="36">
+  <strong>OrbitWrapped</strong>
+  <span id="account"><a class="quiet" href="/">My video</a></span>
+</header>
+
+<main id="admin">
+  <h1>Create videos for your readers</h1>
+  <p class="error" id="page-error" role="alert"></p>
+  <div id="admin-body" hidden>
+    <section>
+      <h2>People</h2>
+      <p class="hint">People who join on their own page keep their video to themselves. You can watch and share the videos of people you add.</p>
+      <label class="check" id="all-row"><input id="all" type="checkbox" checked> <span>Everyone</span></label>
+      <div id="people"></div>
+      <details>
+        <summary>Add someone</summary>
+        <p class="hint">In BookOrbit, open Settings, Users, choose the person, and create a key with Read access and no permissions. They need the Create API keys permission, and must share detailed reading insights.</p>
+        <form id="add-form">
+          <label for="person-key">Their API key</label>
+          <input id="person-key" type="password" autocomplete="off" spellcheck="false" required>
+          <button class="button">Add</button>
+          <p class="error" role="alert"></p>
+        </form>
+      </details>
+    </section>
+    <form id="run-form">
+      <h2>New run</h2>
+      <div class="pair">
+        <div><label for="year">Year</label><select id="year"></select></div>
+        <div><label for="theme">Theme</label><select id="theme"></select></div>
+      </div>
+      <div><label for="music">Music</label><select id="music"></select></div>
+      <button class="button">Create videos</button>
+      <p class="error" role="alert"></p>
+    </form>
+    <section id="videos" hidden><h2>Videos</h2><ul></ul></section>
+  </div>
+</main>
+<script src="/common.js"></script>
+<script src="/admin.js"></script>
+</body>
+</html>

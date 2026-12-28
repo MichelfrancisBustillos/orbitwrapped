@@ -1,0 +1,27 @@
+@font-face { font-family: "Unbounded Local"; src: url("../fonts/unbounded.woff2") format("woff2"); font-weight: 200 900; }
+@font-face { font-family: "Figtree Local"; src: url("../fonts/figtree.woff2") format("woff2"); font-weight: 300 900; }
+:root { --ink: #071018; --bone: #F4ECDD; --dim: #A9B7BC; --sun: #FFB547; --ember: #FF6A3D; --tide: #5CC8BE; }
+* { box-sizing: border-box; margin: 0; }
+html, body { background: var(--ink); }
+#root { position: relative; width: 1080px; height: 1920px; overflow: hidden; background: var(--ink); color: var(--bone); font-family: "Figtree Local", sans-serif; }
+.fill { position: absolute; inset: 0; }
+.stars { position: absolute; left: -200px; top: -200px; width: 1480px; height: 2320px; }
+.glow { position: absolute; border-radius: 50%; }
+.display { font-family: "Unbounded Local", sans-serif; font-weight: 800; letter-spacing: -0.03em; line-height: 0.98; }
+.lead { font-size: 50px; font-weight: 600; line-height: 1.2; }
+.small { font-size: 34px; font-weight: 600; line-height: 1.25; }
+.dim { color: var(--dim); }
+.gold { color: var(--sun); }
+.one { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cover { border-radius: 6px; object-fit: cover; display: block; }
+.blank { background: linear-gradient(160deg, #1D6E6A, #0F3B40); }
+/* Text stays inside x 120-888, y 288-1248, clear of social app buttons. The orbit's centre is 504, 768. */
+.col { position: absolute; left: 120px; top: 296px; width: 768px; }
+.mid { text-align: center; }
+.line { position: absolute; left: 120px; width: 768px; text-align: center; }
+.centre { position: absolute; left: 504px; top: 768px; width: 0; height: 0; }
+.body { position: absolute; border-radius: 50%; }
+.sun { background: radial-gradient(circle at 38% 32%, #FFE3A6 0, var(--sun) 42%, var(--ember) 100%); }
+.tide { background: radial-gradient(circle at 36% 30%, #CFF5EF 0, var(--tide) 50%, #1D6E6A 100%); }
+.ember { background: radial-gradient(circle at 36% 30%, #FFC9A8 0, var(--ember) 50%, #8A2A14 100%); }
+.bone { background: radial-gradient(circle at 36% 30%, #FFFFFF 0, #DDD3C0 50%, #6E7F86 100%); }

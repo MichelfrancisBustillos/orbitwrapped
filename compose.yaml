@@ -1,0 +1,41 @@
+services:
+  orbitwrapped:
+    image: ghcr.io/michelfrancisbustillos/orbitwrapped:${VERSION:-latest}
+    restart: unless-stopped
+    init: true
+    ports:
+      - "${PORT:-8080}:8080"
+    environment:
+      # Your BookOrbit server, as this container reaches it.
+      BOOKORBIT_URL: ${BOOKORBIT_URL:?Set BOOKORBIT_URL in .env}
+      # Optional. "true" lets people use OrbitWrapped with their own BookOrbit server. Read "Other people's servers" in the README first.
+      OTHER_SERVERS: ${OTHER_SERVERS:-false}
+      # Optional. The code people need for that, at least 8 characters.
+      INVITE_CODE: ${INVITE_CODE:-}
+      # The address people open in their browser. Use https:// when a reverse proxy adds it.
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8080}
+      # Optional. Lets people stay signed in by saving their API key encrypted. Create one with: openssl rand -hex 32
+      ORBITWRAPPED_SECRET: ${ORBITWRAPPED_SECRET:-}
+      # Optional, needs ORBITWRAPPED_SECRET. BookOrbit usernames, separated by commas, who can create videos for others.
+      ADMINS: ${ADMINS:-}
+      # Optional single sign-on with any OpenID Connect provider, needs ORBITWRAPPED_SECRET.
+      # Give the provider this redirect address: PUBLIC_URL followed by /auth/callback
+      OIDC_ISSUER: ${OIDC_ISSUER:-}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+      # Shown on the sign-in button.
+      OIDC_NAME: ${OIDC_NAME:-}
+    volumes:
+      - data:/data
+    # The renderer's browsers need more shared memory than Docker's default.
+    shm_size: 1gb
+    # Creating a video uses all the CPU it is given. More CPUs finish sooner.
+    cpus: ${CPUS:-4}
+    mem_limit: ${MEMORY:-4g}
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+volumes:
+  data:

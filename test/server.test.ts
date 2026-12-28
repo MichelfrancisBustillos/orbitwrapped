@@ -1,0 +1,365 @@
+// Runs the whole app against the stand-in BookOrbit. A stub replaces the video renderer so this stays quick.
+import assert from "node:assert/strict";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { after, before, test } from "node:test";
+import { fakeBookOrbit, outdated, revoked, sharing, YEAR } from "./fake-bookorbit.ts";
+import { fakeOidc, next } from "./fake-oidc.ts";
+
+const APP = "http://localhost:18080";
+const dir = mkdtempSync(`${tmpdir()}/ow-server-`);
+let app: ChildProcess;
+let output = "";
+const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+async function startApp() {
+  app = spawn("node", ["src/server.ts"], {
+    env: { ...process.env, PATH: `${dir}/bin:${process.env.PATH}`, PORT: "18080", PUBLIC_URL: APP, BOOKORBIT_URL: "http://localhost:13999", DATA_DIR: `${dir}/data`, ORBITWRAPPED_SECRET: "a-test-secret-that-is-long-enough-123", ADMINS: "alex", OIDC_ISSUER: "http://localhost:13998/app/", OIDC_CLIENT_ID: "orbitwrapped", OIDC_CLIENT_SECRET: "test-client-secret", OIDC_NAME: "Test SSO" },
+  });
+  for (const stream of [app.stdout!, app.stderr!]) stream.setEncoding("utf8").on("data", (text: string) => (output += text));
+  for (let i = 0; i < 100; i++) {
+    if (await fetch(`${APP}/healthz`).then((r) => r.ok, () => false)) return;
+    await wait(50);
+  }
+  throw new Error(`The app did not start:\n${output}`);
+}
+async function stopApp() {
+  const closed = new Promise((done) => app.on("close", done));
+  app.kill("SIGTERM");
+  await closed;
+}
+const fake = await fakeBookOrbit(13999);
+const oidc = await fakeOidc(13998);
+before(async () => {
+  mkdirSync(`${dir}/bin`);
+  // While the file "hold" exists, a render keeps running.
+  writeFileSync(`${dir}/bin/hyperframes`, `#!/bin/sh\necho '@hf-progress {"code":"capture","pct":40}'\nfor last; do :; done\ntouch "$(dirname "$last")/scratch"\nwhile [ -f ${dir}/hold ]; do sleep 0.05; done\nprintf 0123456789 > "$last"\n`);
+  chmodSync(`${dir}/bin/hyperframes`, 0o755);
+  await startApp();
+});
+after(async () => {
+  await stopApp();
+  fake.close();
+  oidc.close();
+});
+
+type Reply = { status: number; body: any; headers: Headers };
+async function call(method: string, path: string, cookie = "", body?: unknown, headers: Record<string, string> = {}): Promise<Reply> {
+  const response = await fetch(`${APP}${path}`, { method, headers: { cookie, origin: APP, ...headers }, body: body === undefined ? null : Buffer.isBuffer(body) ? new Uint8Array(body) : JSON.stringify(body) });
+  const text = await response.text();
+  return { status: response.status, body: response.headers.get("content-type") === "application/json" ? JSON.parse(text) : text, headers: response.headers };
+}
+async function signIn(key: string, remember = false) {
+  const reply = await call("POST", "/api/session", "", { key, remember });
+  assert.equal(reply.status, 200);
+  return { cookie: reply.headers.get("set-cookie")!.split(";")[0]!, header: reply.headers.get("set-cookie")! };
+}
+async function until<T>(check: () => Promise<T | false | undefined>): Promise<T> {
+  for (let i = 0; i < 200; i++) {
+    const found = await check();
+    if (found) return found;
+    await wait(50);
+  }
+  throw new Error(`Timed out:\n${output}`);
+}
+/** The app's own number for someone, which is not BookOrbit's. */
+const idOf = async (cookie: string): Promise<number> => (await call("GET", "/api/overview", cookie)).body.user.id;
+const loadYear = (cookie: string) => until(async () => {
+  const reply = await call("GET", `/api/years/${YEAR}`, cookie);
+  return reply.body.state === "ready" && reply.body;
+});
+const choices = { year: YEAR, name: "Alex", theme: "cosmic", music: null, hiddenScenes: [] as string[], hiddenBooks: [] as number[], leftOutTypes: [] as string[], leftOutLibraries: [] as number[] };
+const videoWith = (cookie: string, status: string) => until(async () => (await call("GET", "/api/videos", cookie)).body.find((v: any) => v.status === status));
+
+test("only accepts keys BookOrbit accepts, and requests from its own address", async () => {
+  assert.equal((await call("GET", "/api/overview")).status, 401);
+  assert.equal((await call("POST", "/api/session", "", { key: "wrong" })).status, 400);
+  assert.equal((await call("POST", "/api/session", "", { key: "alex-key" }, { origin: "https://evil.example" })).status, 403);
+  const { header } = await signIn("alex-key");
+  assert.match(header, /HttpOnly; SameSite=Strict/);
+  assert.doesNotMatch(header, /Max-Age/);
+});
+
+test("builds a preview with the chosen settings, for its owner only", async () => {
+  const { cookie } = await signIn("alex-key");
+  const { cookie: other } = await signIn("bo-key");
+  assert.deepEqual((await call("GET", "/api/overview", cookie)).body.years.includes(YEAR), true);
+  assert.equal((await loadYear(cookie)).books.length, 12);
+
+  const preview = await call("POST", "/api/previews", cookie, { ...choices, name: "</script>Al", hiddenScenes: ["quote"], hiddenBooks: [1] });
+  assert.equal(preview.status, 201);
+  assert.ok(!preview.body.scenes.includes("quote"));
+  const data = (await call("GET", `/preview/${preview.body.id}/assets/year.js`, cookie)).body as string;
+  assert.doesNotMatch(data, /Salt Meridian/);
+  assert.match(data, /"booksFinished":12/);
+  assert.equal((await call("GET", `/preview/${preview.body.id}/index.html`, other)).status, 404);
+  assert.equal((await call("GET", `/preview/${preview.body.id}/..%2F..%2Forbitwrapped.db`, cookie)).status, 404);
+  assert.equal((await call("POST", "/api/videos", other, { project: preview.body.id })).status, 409);
+  const bold = (await call("POST", "/api/previews", cookie, { ...choices, theme: "bold" })).body;
+  assert.equal(bold.scenes.length, 12);
+  assert.match((await call("GET", `/preview/${bold.id}/assets/theme/lib.js`, cookie)).body, /Bold scenes/);
+  const atlas = (await call("POST", "/api/previews", cookie, { ...choices, theme: "atlas" })).body;
+  assert.equal(atlas.scenes.length, 12);
+  assert.match((await call("GET", `/preview/${atlas.id}/assets/theme/lib.js`, cookie)).body, /Night Sky Atlas scenes/);
+  assert.equal((await call("POST", "/api/previews", cookie, { ...choices, theme: "../cosmic" })).status, 400);
+  assert.equal((await call("POST", "/api/previews", cookie, { ...choices, music: "../package.json" })).status, 400);
+  assert.equal((await call("POST", "/api/previews", cookie, { ...choices, hiddenScenes: (await call("GET", "/api/overview", cookie)).body.themes[0].scenes.map((s: any) => s.id) })).status, 400);
+});
+
+test("leaves out book types and libraries everywhere, and remembers them", async () => {
+  const { cookie } = await signIn("cy-key");
+  const loaded = await loadYear(cookie);
+  assert.deepEqual([loaded.types, loaded.libraries], [["ebook", "audiobook", "comic", "magazine"], [{ id: 1, name: "Books" }, { id: 2, name: "Comics" }]]);
+  const yearWith = async (changes: object) => {
+    const { body } = await call("POST", "/api/previews", cookie, { ...choices, ...changes });
+    const text = (await call("GET", `/preview/${body.id}/assets/year.js`, cookie)).body as string;
+    return { text, data: JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)) };
+  };
+  const all = (await yearWith({})).data;
+  assert.deepEqual([all.booksFinished, all.pages, all.previous.booksFinished, all.goal.reached], [12, 4200, 9, 12]);
+
+  const { text, data } = await yearWith({ leftOutTypes: ["magazine", "audiobook"], leftOutLibraries: [2] });
+  assert.deepEqual([data.booksFinished, data.pages, data.previous.booksFinished, data.goal, data.listeningSeconds], [9, 3150, 6, null, 0]);
+  assert.ok(data.seconds < all.seconds - all.listeningSeconds);
+  assert.doesNotMatch(text, /Nine Quiet Machines|Orchard of Static|Unlit Hour|Sun-hee|Santoro/);
+  // Comics by type come to the same as the comics library.
+  assert.deepEqual((await yearWith({ leftOutTypes: ["comic"] })).data, (await yearWith({ leftOutLibraries: [2] })).data);
+  assert.deepEqual((await loadYear(cookie)).leftOut, { types: [], libraries: [2] });
+
+  const nothing = await call("POST", "/api/previews", cookie, { ...choices, leftOutLibraries: [1, 2] });
+  assert.deepEqual([nothing.status, /Leave out less/.test(nothing.body.error)], [400, true]);
+});
+
+test("says so when BookOrbit is too old, and recovers after an update", async () => {
+  const { cookie } = await signIn("cy-key");
+  const answered = () => until(async () => {
+    const reply = await call("GET", `/api/years/${YEAR}`, cookie);
+    return reply.body.state !== "loading" && reply;
+  });
+  outdated.value = true;
+  await call("POST", `/api/years/${YEAR}/refresh`, cookie);
+  const refused = await answered();
+  outdated.value = false;
+  assert.equal(refused.status, 502);
+  assert.match(refused.body.error, /3\.13\.0 or newer/);
+  assert.equal((await answered()).body.state, "ready");
+});
+
+test("creates, shares and deletes a video", async () => {
+  const { cookie } = await signIn("alex-key");
+  const { cookie: other } = await signIn("bo-key");
+  await loadYear(cookie);
+  const project = (await call("POST", "/api/previews", cookie, choices)).body.id;
+  writeFileSync(`${dir}/hold`, "");
+  const { id } = (await call("POST", "/api/videos", cookie, { project })).body;
+  await until(async () => (await call("GET", "/api/videos", cookie)).body[0].progress === 40);
+  assert.equal((await call("POST", "/api/videos", cookie, { project })).status, 409);
+  assert.equal((await call("GET", `/api/videos/${id}/file`, cookie)).status, 404);
+  execFileSync("rm", [`${dir}/hold`]);
+  await videoWith(cookie, "done");
+
+  const part = await call("GET", `/api/videos/${id}/file`, cookie, undefined, { range: "bytes=2-4" });
+  assert.deepEqual([part.status, part.body, part.headers.get("content-range")], [206, "234", "bytes 2-4/10"]);
+  for (const [method, path] of [["GET", "/file"], ["POST", "/share"], ["DELETE", ""]] as const) assert.equal((await call(method, `/api/videos/${id}${path}`, other)).status, 404);
+
+  const link = (await call("POST", `/api/videos/${id}/share`, cookie)).body.share.url.replace(APP, "");
+  assert.match((await call("GET", link)).body, /Alex’s 2025 in books/);
+  assert.equal((await call("GET", `${link}/video`)).body, "0123456789");
+  await call("DELETE", `/api/videos/${id}/share`, cookie);
+  assert.equal((await call("GET", link)).status, 404);
+  assert.equal((await call("GET", `${link}/video`)).status, 404);
+  const again = (await call("POST", `/api/videos/${id}/share`, cookie)).body.share.url.replace(APP, "");
+  assert.notEqual(again, link);
+  await call("DELETE", `/api/videos/${id}`, cookie);
+  assert.equal((await call("GET", `${again}/video`)).status, 404);
+  assert.deepEqual(readdirSync(`${dir}/data/videos`), []);
+});
+
+test("cancels a video and moves on to the next person's", async () => {
+  const alex = (await signIn("alex-key")).cookie;
+  const bo = (await signIn("bo-key")).cookie;
+  writeFileSync(`${dir}/hold`, "");
+  for (const cookie of [alex, bo]) {
+    await loadYear(cookie);
+    const project = (await call("POST", "/api/previews", cookie, choices)).body.id;
+    assert.equal((await call("POST", "/api/videos", cookie, { project })).status, 201);
+  }
+  assert.equal((await videoWith(bo, "queued")).ahead, 1);
+  await call("DELETE", `/api/videos/${(await videoWith(alex, "rendering")).id}`, alex);
+  await videoWith(bo, "rendering");
+  // A restart puts an unfinished video back in line.
+  await stopApp();
+  execFileSync("rm", [`${dir}/hold`]);
+  await startApp();
+  await videoWith((await signIn("bo-key")).cookie, "done");
+  assert.ok(!existsSync(`${dir}/data/rendering`));
+  assert.equal(readdirSync(`${dir}/data/videos`).length, 1);
+});
+
+test("checks uploaded music", async () => {
+  const { cookie } = await signIn("alex-key");
+  assert.equal((await call("PUT", "/api/music?name=x.mp3", cookie, Buffer.from("not audio"))).status, 400);
+  assert.equal((await call("PUT", "/api/music?name=big.mp3", cookie, Buffer.alloc(26 * 1024 * 1024))).status, 413);
+  execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "sine=d=6", `${dir}/tone.mp3`]);
+  assert.deepEqual((await call("PUT", "/api/music?name=tone.mp3", cookie, readFileSync(`${dir}/tone.mp3`))).body, { name: "tone.mp3" });
+  assert.deepEqual(readdirSync(`${dir}/data/uploads`), ["1"]);
+  await loadYear(cookie);
+  assert.equal((await call("POST", "/api/previews", cookie, { ...choices, music: "upload" })).status, 201);
+});
+
+test("keeps keys out of its files, and remembers people only when asked", async () => {
+  const session = await signIn("alex-key");
+  const kept = await signIn("alex-key", true);
+  assert.match(kept.header, /Max-Age=7776000/);
+  const files = (readdirSync(`${dir}/data`, { recursive: true }) as string[]).map((f) => `${dir}/data/${f}`).filter((f) => statSync(f).isFile());
+  assert.ok(files.length > 5);
+  for (const file of files) assert.ok(!readFileSync(file).includes("alex-key"), `${file} holds a plain key`);
+  assert.ok(!output.includes("alex-key"));
+  await stopApp();
+  await startApp();
+  assert.equal((await call("GET", "/api/overview", session.cookie)).status, 401);
+  assert.equal((await call("GET", "/api/overview", kept.cookie)).status, 200);
+  await call("DELETE", "/api/session", kept.cookie);
+  assert.equal((await call("GET", "/api/overview", kept.cookie)).status, 401);
+});
+
+const runWith = (cookie: string, person: string, status: string) => until(async () => (await call("GET", "/api/admin", cookie)).body.videos.find((v: any) => v.name === person && v.status === status));
+const yearOf = (project: string) => readFileSync(`${dir}/data/projects/${project}/assets/year.js`, "utf8");
+const run = { year: YEAR, theme: "bold", music: null };
+
+test("lets only admins run videos, for people who agreed", async () => {
+  const admin = (await signIn("alex-key")).cookie;
+  const bo = (await signIn("bo-key")).cookie;
+  const cy = (await signIn("cy-key")).cookie;
+  for (const [method, path] of [["GET", ""], ["POST", "/check"], ["POST", "/people"], ["DELETE", "/people/2"], ["POST", "/runs"]] as const) assert.equal((await call(method, `/api/admin${path}`, bo, method === "POST" ? {} : undefined)).status, 403);
+  assert.equal((await call("GET", "/api/overview", bo)).body.admin, false);
+  const [alexId, boId, cyId] = [await idOf(admin), await idOf(bo), await idOf(cy)];
+
+  assert.equal((await call("POST", "/api/admin/people", admin, { key: "wrong" })).status, 400);
+  assert.equal((await call("POST", "/api/admin/people", admin, { key: "cy-key" })).status, 409);
+  assert.equal((await call("POST", "/api/admin/people", admin, { key: "bo-key" })).status, 201);
+  await call("PUT", "/api/runs", cy, { joined: true });
+  assert.equal((await call("POST", "/api/admin/people", admin, { key: "cy-key" })).status, 409);
+  assert.deepEqual((await call("GET", "/api/admin", admin)).body.people.map((p: any) => [p.id, p.addedByAdmin]), [[boId, true], [cyId, false]]);
+  assert.equal((await call("DELETE", `/api/admin/people/${cyId}`, admin)).status, 404);
+
+  // Cy hides a book, which has to hold in the admin's run too.
+  await loadYear(cy);
+  await call("POST", "/api/previews", cy, { ...choices, name: "Captain Cy", hiddenBooks: [1] });
+  const before = new Set(readdirSync(`${dir}/data/projects`));
+  assert.equal((await call("POST", "/api/admin/runs", admin, { ...run, people: [alexId, boId, cyId] })).body.videos, 2);
+  const boVideo = await runWith(admin, "Bo", "done");
+  const cyVideo = await runWith(admin, "Cy", "done");
+
+  const made = readdirSync(`${dir}/data/projects`).filter((p) => !before.has(p)).map(yearOf);
+  const cyYear = made.find((y) => y.includes("Captain Cy"))!;
+  const boYear = made.find((y) => !y.includes("Captain Cy"))!;
+  assert.doesNotMatch(cyYear, /Salt Meridian/);
+  assert.match(cyYear, /Every map is a promise/);
+  // An added person's video only holds what "detailed" sharing covers.
+  assert.match(boYear, /Salt Meridian/);
+  assert.match(boYear, /"quote":null/);
+  assert.match(boYear, /"topRated":null/);
+  assert.match(boYear, /"busiestHour":null/);
+  assert.match(boYear, /"goal":null/);
+
+  assert.equal((await call("GET", `/api/videos/${boVideo.id}/file`, admin)).status, 200);
+  assert.deepEqual([cyVideo.visible, cyVideo.share], [false, null]);
+  for (const [method, path] of [["GET", "/file"], ["POST", "/share"], ["DELETE", ""]] as const) assert.equal((await call(method, `/api/videos/${cyVideo.id}${path}`, admin)).status, 404);
+  assert.equal((await call("GET", `/api/videos/${cyVideo.id}/file`, cy)).status, 200);
+  assert.ok((await call("GET", "/api/videos", bo)).body.some((v: any) => v.id === boVideo.id && v.inRun));
+
+  // Joining on their own takes the video out of the admin's view.
+  await call("PUT", "/api/runs", bo, { joined: true });
+  assert.equal((await call("GET", `/api/videos/${boVideo.id}/file`, admin)).status, 404);
+  await call("PUT", "/api/runs", bo, { joined: false });
+  assert.deepEqual((await call("GET", "/api/admin", admin)).body.people.map((p: any) => p.id), [cyId]);
+});
+
+test("skips people who stopped sharing or whose key was revoked", async () => {
+  const admin = (await signIn("alex-key")).cookie;
+  await call("POST", "/api/admin/people", admin, { key: "bo-key" });
+  const [boId, cyId] = [await idOf((await signIn("bo-key")).cookie), await idOf((await signIn("cy-key")).cookie)];
+  sharing[2] = "summary";
+  revoked.add("cy-key");
+  await call("POST", "/api/admin/runs", admin, { ...run, people: [boId, cyId] });
+  assert.match((await runWith(admin, "Bo", "failed")).problem, /no longer share/);
+  assert.match((await runWith(admin, "Cy", "failed")).problem, /no longer accepts/);
+  revoked.clear();
+  sharing[2] = "detailed";
+  await call("POST", "/api/admin/check", admin);
+  assert.deepEqual((await call("GET", "/api/admin", admin)).body.people.map((p: any) => p.problem), [null, null]);
+  await call("POST", "/api/admin/runs", admin, { ...run, year: 2020, people: [boId] });
+  await until(async () => (await call("GET", "/api/admin", admin)).body.videos.find((v: any) => v.year === 2020 && /no reading/.test(v.problem)));
+  await call("DELETE", `/api/admin/people/${boId}`, admin);
+});
+
+/** Follows a single sign-on the way a browser does, up to the page it ends on. */
+async function sso(jar: Record<string, string> = {}, before: (callback: string) => string = (c) => c) {
+  const visit = async (url: string) => {
+    const response = await fetch(url, { redirect: "manual", headers: { cookie: Object.entries(jar).map((c) => c.join("=")).join("; ") } });
+    for (const set of response.headers.getSetCookie()) {
+      const [name, value] = set.split(";")[0]!.split("=") as [string, string];
+      if (value) jar[name] = value;
+      else delete jar[name];
+    }
+    return response.headers.get("location")!;
+  };
+  const callback = await visit(await visit(`${APP}/auth/sso`));
+  const page = await visit(before(callback));
+  return { page, jar, callback, cookie: () => Object.entries(jar).map((c) => c.join("=")).join("; ") };
+}
+
+test("links a key once, then signs in with single sign-on alone", async () => {
+  const first = await sso();
+  assert.equal(first.page, "/");
+  assert.equal((await call("GET", "/api/overview", first.cookie())).status, 401);
+  assert.deepEqual((await call("GET", "/api/options", first.cookie())).body, { canRemember: true, sso: "Test SSO", servers: null, linking: "Alex at SSO" });
+  // Signing in without asking to link must not link.
+  assert.equal((await call("POST", "/api/session", first.cookie(), { key: "bo-key" })).status, 200);
+  assert.equal((await call("POST", "/api/session", "", { key: "bo-key", link: true })).status, 409);
+  assert.equal((await call("POST", "/api/session", first.cookie(), { key: "alex-key", link: true })).status, 200);
+
+  await stopApp();
+  await startApp();
+  const again = await sso();
+  const { body } = await call("GET", "/api/overview", again.cookie());
+  assert.deepEqual([body.user.id, body.sso, body.runs.joined], [1, "Test SSO", false]);
+  next.subject = "person-2";
+  assert.equal((await call("GET", "/api/overview", (await sso()).cookie())).status, 401);
+  next.subject = "person-1";
+
+  revoked.add("alex-key");
+  assert.equal((await sso()).page, "/?sso=renew");
+  revoked.clear();
+  await call("DELETE", "/api/link", again.cookie());
+  assert.equal((await call("GET", "/api/overview", (await sso()).cookie())).status, 401);
+});
+
+test("refuses forged and replayed single sign-ons", async () => {
+  const failed = "/?sso=failed";
+  // Another browser's callback, a changed state, and the same callback twice.
+  const mine = await sso();
+  assert.equal((await fetch(mine.callback, { redirect: "manual" })).headers.get("location"), failed);
+  assert.equal((await sso({}, (c) => c.replace(/state=[^&]+/, "state=x"))).page, failed);
+  const jar: Record<string, string> = {};
+  assert.equal((await sso(jar, (c) => ((jar.orbitwrapped_sso = "stolen"), c))).page, failed);
+  for (const claims of [{ aud: "another-app" }, { iss: "http://evil.example/" }, { exp: 1 }, { nonce: "old" }, { sub: "" }]) {
+    next.claims = claims;
+    assert.equal((await sso()).page, failed, JSON.stringify(claims));
+  }
+  next.claims = {};
+  next.badSignature = true;
+  assert.equal((await sso()).page, failed);
+  next.badSignature = false;
+  assert.equal((await sso()).page, "/");
+});
+
+test("never writes keys to its files or its log", () => {
+  for (const f of readdirSync(`${dir}/data`, { recursive: true }) as string[]) {
+    const path = `${dir}/data/${f}`;
+    if (statSync(path).isFile()) assert.doesNotMatch(readFileSync(path, "latin1"), /(alex|bo|cy)-key|test-client-secret/, path);
+  }
+  assert.doesNotMatch(output, /(alex|bo|cy)-key|test-client-secret/);
+});

@@ -1,0 +1,20 @@
+@font-face { font-family: "Figtree Local"; src: url("../fonts/figtree.woff2") format("woff2"); font-weight: 300 900; }
+* { box-sizing: border-box; margin: 0; }
+html, body { background: #14110F; }
+#root { position: relative; width: 1080px; height: 1920px; overflow: hidden; font-family: "Figtree Local", sans-serif; }
+.fill { position: absolute; inset: 0; }
+.stage { overflow: hidden; }
+.huge { font-weight: 900; letter-spacing: -0.05em; line-height: 0.84; }
+.head { font-size: 72px; font-weight: 900; letter-spacing: -0.035em; line-height: 0.96; }
+.lead { font-size: 48px; font-weight: 800; letter-spacing: -0.015em; line-height: 1.1; }
+.small { font-size: 36px; font-weight: 700; line-height: 1.2; }
+.one { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.two { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.cover { object-fit: cover; display: block; flex: none; }
+.blank { background: #2B3BF0; }
+/* Hides a line until it slides up. The extra room keeps descenders whole. */
+.mask { overflow: hidden; line-height: 0; padding: 0.04em 0.08em 0.2em 0; margin: 0 -0.08em -0.2em 0; }
+.strip { position: absolute; left: 0; display: flex; white-space: nowrap; }
+/* Text stays inside x 120-888, y 288-1248, clear of social app buttons. Blocks and strips may run off the edges. */
+.col { position: absolute; left: 120px; top: 290px; width: 768px; }
+.row { display: flex; justify-content: space-between; align-items: baseline; gap: 24px; }

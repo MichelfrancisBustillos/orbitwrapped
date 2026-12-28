@@ -1,0 +1,636 @@
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { createWriteStream, mkdirSync, renameSync, rmSync, statfsSync } from "node:fs";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { readAddress } from "./address.ts";
+import { BookOrbitError } from "./bookorbit.ts";
+import { cleanUp } from "./cleanup.ts";
+import { composeYear } from "./compose-year.ts";
+import { config, DAY_MS, KEEP_DAYS } from "./config.ts";
+import { coverFolder } from "./covers.ts";
+import { cookie, HttpError, inside, readJson, sendFile, sendJson } from "./http.ts";
+import { KeyBox } from "./key-box.ts";
+import { Limits, visitor } from "./limits.ts";
+import { Links, refusedKey } from "./links.ts";
+import { checkMusic, MusicError } from "./music.ts";
+import { TYPES, type Reading } from "./reading.ts";
+import { Readings } from "./readings.ts";
+import { Renderer } from "./renderer.ts";
+import { Runs } from "./runs.ts";
+import { Sessions, type Session } from "./sessions.ts";
+import { integer as wholeNumber, listOf, object } from "./shape.ts";
+import { sharePage } from "./share-page.ts";
+import { Sso } from "./sso.ts";
+import { Store, type Job } from "./store.ts";
+import { isEmpty, tally } from "./tally.ts";
+import { DEFAULT_TRACK, TRACKS } from "./tracks.ts";
+import { buildVideo, listScenes, THEMES } from "./video.ts";
+
+const COOKIE = "orbitwrapped";
+/** Ties a single sign-on to the browser that started it. */
+const STATE_COOKIE = "orbitwrapped_sso";
+/** Someone back from single sign-on who still has to paste a key. */
+const LINK_COOKIE = "orbitwrapped_link";
+const SSO_SECONDS = 600;
+const RUN_YEARS = 10;
+const MAX_UPLOAD = 25 * 1024 * 1024;
+const HOUR_MS = 3600_000;
+const MAX_FAILED_SIGN_INS = 10; // a minute, for each visitor
+const PREVIEWS_KEPT = 3; // for each person
+// People from other servers share this machine with its owner, so what they can use up is limited.
+const GUEST_SIGN_INS = 20; // an hour, for each visitor
+const GUEST_PREVIEWS = 200; // an hour, for each visitor
+const GUEST_UPLOADS = 20; // a day, for each visitor
+const GUEST_VIDEOS = 10; // a day, for each visitor
+const GUEST_QUEUE = 20;
+const GUEST_QUEUE_PER_SERVER = 5;
+const GUEST_FREE_SPACE = 3 * 1024 ** 3;
+
+const folders = {
+  users: `${config.dataDir}/users`,
+  projects: `${config.dataDir}/projects`,
+  videos: `${config.dataDir}/videos`,
+  uploads: `${config.dataDir}/uploads`,
+  video: (id: string) => `${config.dataDir}/videos/${id}.mp4`,
+  upload: (userId: number) => `${config.dataDir}/uploads/${userId}`,
+};
+for (const dir of [folders.users, folders.projects, folders.videos, folders.uploads]) mkdirSync(dir, { recursive: true });
+
+const store = new Store(`${config.dataDir}/orbitwrapped.db`);
+const box = config.secret ? new KeyBox(config.secret) : null;
+const sessions = new Sessions(store, { home: config.bookorbitUrl, guests: config.guests }, box);
+const limits = new Limits();
+const links = box && new Links(store, config.bookorbitUrl, box);
+const sso = config.sso && new Sso(config.sso, config.publicUrl);
+const readings = new Readings(folders.users);
+const renderer = new Renderer(store, (id) => `${folders.projects}/${id}`, folders.video, `${config.dataDir}/rendering`);
+const runs = links && new Runs(store, links, renderer, folders.projects, `${config.dataDir}/preparing`);
+/** People who proved who they are but have no working key saved yet. */
+const linking = new Map<string, { subject: string; name: string; expiresAt: number }>();
+/** Previews built since the app started. */
+const projects = new Map<string, { userId: number; year: number; name: string }>();
+
+const headers = {
+  // Scenes set styles from script, which counts as inline.
+  "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'; object-src 'none'",
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "no-referrer",
+  "x-robots-tag": "noindex, nofollow",
+};
+
+type Context = { req: IncomingMessage; res: ServerResponse; url: URL; params: string[] };
+type SignedIn = Context & { session: Session };
+
+const integer = (value: unknown, what: string) => {
+  if (typeof value !== "number" || !Number.isInteger(value)) throw new HttpError(400, `Choose a ${what}.`);
+  return value;
+};
+const list = <T extends "string" | "number">(value: unknown, type: T) => {
+  if (!Array.isArray(value) || value.some((v) => typeof v !== type)) throw new HttpError(400, "That request could not be read.");
+  return value as (T extends "string" ? string : number)[];
+};
+const checkYear = (year: number) => {
+  if (!Number.isInteger(year) || year < 1900 || year > new Date().getFullYear() + 1) throw new HttpError(400, "Choose a year.");
+  return year;
+};
+
+/** Only for people of this app's own server. Another server could claim any username. */
+const isAdmin = (session: Session) => !session.guest && config.admins.includes(session.user.username);
+/** Lets a guest do something that costs this machine time or space, unless they did too much of it. */
+function allowGuest({ req, session }: SignedIn, what: string, most: number, windowMs: number) {
+  if (!session.guest) return;
+  if (!limits.take(`${what} ${visitor(req)}`, most, windowMs)) throw new HttpError(429, "That's a lot in a short time. Try again later.");
+  const { bavail, bsize } = statfsSync(config.dataDir);
+  if (bavail * bsize < GUEST_FREE_SPACE) throw new HttpError(507, "This server is out of space. Try again another day.");
+}
+const digest = (text: string) => createHash("sha256").update(text).digest();
+const readKey = (value: unknown) => {
+  // Header values can't hold other characters, so nothing else can be a key.
+  if (typeof value !== "string" || !/^[\x21-\x7e]{1,500}$/.test(value.trim())) throw new HttpError(400, "Paste a BookOrbit API key.");
+  return value.trim();
+};
+function setCookie(res: ServerResponse, name: string, value: string, maxAge: number | null, sameSite = "Strict") {
+  res.appendHeader("set-cookie", `${name}=${value}; Path=/; HttpOnly; SameSite=${sameSite}${config.publicUrl.startsWith("https:") ? "; Secure" : ""}${maxAge === null ? "" : `; Max-Age=${maxAge}`}`);
+}
+const redirect = (res: ServerResponse, to: string) => void res.writeHead(302, { location: to, "cache-control": "no-store" }).end();
+
+function findLinking(req: IncomingMessage) {
+  const found = linking.get(cookie(req, LINK_COOKIE) ?? "");
+  return found && found.expiresAt > Date.now() ? found : null;
+}
+
+function options({ req, res }: Context) {
+  sendJson(res, 200, {
+    canRemember: box !== null,
+    sso: sso?.name ?? null,
+    linking: findLinking(req)?.name ?? null,
+    // Null when only this app's own server can be used.
+    servers: config.guests && { home: config.bookorbitUrl, needsCode: config.guests.code !== null },
+  });
+}
+
+async function startSso({ res }: Context) {
+  if (!sso) throw new HttpError(404, "Not found.");
+  try {
+    const { url, state } = await sso.begin();
+    // Lax, because the browser comes back from another site.
+    setCookie(res, STATE_COOKIE, state, SSO_SECONDS, "Lax");
+    redirect(res, url);
+  } catch (error) {
+    console.error("Single sign-on could not start:", error);
+    redirect(res, "/?sso=failed");
+  }
+}
+
+async function finishSso({ req, res, url }: Context) {
+  if (!sso || !links) throw new HttpError(404, "Not found.");
+  const state = cookie(req, STATE_COOKIE);
+  setCookie(res, STATE_COOKIE, "", 0, "Lax");
+  let who: { subject: string; name: string };
+  try {
+    who = await sso.finish(url.searchParams, state);
+  } catch (error) {
+    console.error(`Single sign-on failed: ${error instanceof Error ? error.message : error}`);
+    return redirect(res, "/?sso=failed");
+  }
+  const key = links.keyOf(who.subject);
+  try {
+    if (key) {
+      const { token } = await sessions.signIn(config.bookorbitUrl, key, false);
+      setCookie(res, COOKIE, token, null);
+      return redirect(res, "/");
+    }
+  } catch (error) {
+    if (!refusedKey(error)) {
+      console.error("Single sign-on could not check the saved key:", error);
+      return redirect(res, "/?sso=failed");
+    }
+  }
+  for (const [id, { expiresAt }] of linking) if (expiresAt < Date.now()) linking.delete(id);
+  const id = randomBytes(32).toString("base64url");
+  linking.set(id, { ...who, name: who.name || sso.name, expiresAt: Date.now() + SSO_SECONDS * 1000 });
+  setCookie(res, LINK_COOKIE, id, SSO_SECONDS);
+  redirect(res, key ? "/?sso=renew" : "/");
+}
+
+function cancelLinking({ req, res }: Context) {
+  linking.delete(cookie(req, LINK_COOKIE) ?? "");
+  setCookie(res, LINK_COOKIE, "", 0);
+  sendJson(res, 200, {});
+}
+
+/** The server someone wants to use. Only guests need the code. */
+function chooseServer(body: Record<string, unknown>, who: string): string {
+  if (body.server === undefined) return config.bookorbitUrl;
+  // Never sends a key to another server than the one it was meant for.
+  if (!config.guests) throw new HttpError(400, "This site only works with its own BookOrbit server. Reload the page.");
+  const server = readAddress(body.server, config.bookorbitUrl);
+  if (server === config.bookorbitUrl) return server;
+  const { code } = config.guests;
+  if (code !== null && !timingSafeEqual(digest(code), digest(typeof body.code === "string" ? body.code.trim() : ""))) {
+    limits.count(`failed ${who}`);
+    throw new HttpError(400, "That invite code isn't right. Ask whoever runs this site for it.");
+  }
+  if (!limits.take(`guest ${who}`, GUEST_SIGN_INS, HOUR_MS)) throw new HttpError(429, "That's a lot of sign-ins. Try again in an hour.");
+  return server;
+}
+
+async function signIn({ req, res }: Context) {
+  const who = visitor(req);
+  if (limits.reached(`failed ${who}`, MAX_FAILED_SIGN_INS, 60_000)) throw new HttpError(429, "Too many failed sign-ins. Wait a minute and try again.");
+  const body = await readJson(req);
+  const key = readKey(body.key);
+  // The page says when it asked for a key to link, so signing in normally never links anything.
+  const link = body.link === true ? findLinking(req) : null;
+  if (body.link === true && !link) throw new HttpError(409, "That took too long. Reload the page and sign in again.");
+  // Single sign-on is only for this app's own server.
+  const server = link ? config.bookorbitUrl : chooseServer(body, who);
+  try {
+    const { user, token, maxAge } = await sessions.signIn(server, key, body.remember === true && !link);
+    if (link) {
+      links!.linkSubject(user, key, link.subject);
+      linking.delete(cookie(req, LINK_COOKIE)!);
+      setCookie(res, LINK_COOKIE, "", 0);
+    } else links?.renew(user, key);
+    setCookie(res, COOKIE, token, maxAge);
+  } catch (error) {
+    if (!(error instanceof BookOrbitError)) throw error;
+    limits.count(`failed ${who}`);
+    // Always the same answer, so nobody can use it to find out what is on this machine's network.
+    if (!refusedKey(error) && server !== config.bookorbitUrl) throw new HttpError(400, "No BookOrbit server answered there. Check the address, and that it can be reached from the internet.");
+    if (!refusedKey(error)) throw error;
+    throw new HttpError(400, "BookOrbit didn't accept that key. Check that it is complete and hasn't been revoked.");
+  }
+  sendJson(res, 200, {});
+}
+
+function signOut({ req, res }: Context) {
+  const token = cookie(req, COOKIE);
+  if (token) sessions.signOut(token);
+  setCookie(res, COOKIE, "", 0);
+  sendJson(res, 200, {});
+}
+
+const describeThemes = () => THEMES.map((theme) => ({ ...theme, scenes: listScenes(theme.id).map(({ id, title }) => ({ id, title })) }));
+const describeTracks = () => TRACKS.map(({ file, title, artist }) => ({ file, title, artist }));
+
+/** Everything the page needs to draw its settings. */
+async function overview({ res, session }: SignedIn) {
+  const { years } = await session.api.get("/reading-history/summary", object({ years: listOf(object({ year: wholeNumber }), 500) }));
+  const thisYear = new Date().getFullYear();
+  const link = store.link(session.user.id);
+  sendJson(res, 200, {
+    user: session.user,
+    server: session.guest ? new URL(session.server).host : null,
+    years: [...new Set([thisYear, ...years.map((y) => y.year)])].sort((a, b) => b - a),
+    themes: describeThemes(),
+    tracks: describeTracks(),
+    defaultTrack: DEFAULT_TRACK,
+    upload: store.upload(session.user.id)?.name ?? null,
+    keepDays: KEEP_DAYS,
+    admin: isAdmin(session),
+    // Null when there are no admins to run anything.
+    runs: config.admins.length && !session.guest ? { joined: link?.in_runs === 1, addedByAdmin: link?.origin === "admin" } : null,
+    sso: link?.subject && sso ? sso.name : null,
+  });
+}
+
+/** What of a year can be left out: the book types and libraries in it. */
+function offered(reading: Reading) {
+  const found = new Set([...reading.spells, ...reading.reads].map((r) => r.type));
+  return { types: TYPES.filter((t) => found.has(t)), libraries: reading.libraries };
+}
+
+function readYear({ res, session, params }: SignedIn) {
+  const year = checkYear(Number(params[0]));
+  const result = readings.get(session, year);
+  if (result.state === "loading") return sendJson(res, 202, { state: "loading" });
+  if (result.state === "failed") throw result.error;
+  const { reading } = result;
+  const saved = store.choices(session.user.id);
+  const everything = tally(reading, { types: [], libraries: [] });
+  const finished = new Set(reading.reads.map((r) => r.bookId));
+  const books = new Map(everything.books.map((b) => [b.id, { id: b.id, title: b.title, author: b.authors[0] ?? "", seconds: b.seconds, finished: finished.has(b.id) }]));
+  for (const r of reading.reads) if (r.bookId !== null && !books.has(r.bookId)) books.set(r.bookId, { id: r.bookId, title: r.title, author: r.authors[0] ?? "", seconds: r.seconds, finished: true });
+  const { types, libraries } = offered(reading);
+  sendJson(res, 200, { state: "ready", name: saved?.name ?? reading.name, hiddenBooks: saved?.hiddenBooks ?? [], hiddenScenes: saved?.hiddenScenes ?? [], leftOut: saved?.leftOut ?? { types: [], libraries: [] }, types, libraries, empty: isEmpty(everything), books: [...books.values()] });
+}
+
+function refreshYear({ res, session, params }: SignedIn) {
+  readings.refresh(session, checkYear(Number(params[0])));
+  sendJson(res, 202, {});
+}
+
+/** Each preview is a folder of its own, so only the latest few stay. */
+function dropOldPreviews(userId: number) {
+  const inUse = new Set(store.activeJobs().map((job) => job.project));
+  const mine = [...projects].filter(([id, project]) => project.userId === userId && !inUse.has(id));
+  for (const [id] of mine.slice(0, -PREVIEWS_KEPT)) {
+    projects.delete(id);
+    rmSync(`${folders.projects}/${id}`, { recursive: true, force: true });
+  }
+}
+
+async function createPreview(context: SignedIn) {
+  const { req, res, session } = context;
+  allowGuest(context, "previews", GUEST_PREVIEWS, HOUR_MS);
+  const body = await readJson(req);
+  const year = checkYear(integer(body.year, "year"));
+  const name = typeof body.name === "string" ? body.name.trim() : "";
+  if (!name || name.length > 40) throw new HttpError(400, "Enter a name of up to 40 characters.");
+  const theme = THEMES.find((t) => t.id === body.theme);
+  if (!theme) throw new HttpError(400, "Choose a theme.");
+  const known = new Set(listScenes(theme.id).map((s) => s.id));
+  const hiddenScenes = list(body.hiddenScenes, "string").filter((id) => known.has(id));
+  if (hiddenScenes.length === known.size) throw new HttpError(400, "Choose at least one scene.");
+  const hiddenBooks = list(body.hiddenBooks, "number");
+  const types = TYPES.filter((t) => list(body.leftOutTypes, "string").includes(t));
+  const libraries = list(body.leftOutLibraries, "number");
+  const { user, api } = session;
+
+  let music: string | null = null;
+  if (body.music === "upload" && store.upload(user.id)) music = folders.upload(user.id);
+  else if (TRACKS.some((t) => t.file === body.music)) music = `music/${body.music}`;
+  else if (body.music !== null) throw new HttpError(400, "Choose the music again.");
+
+  const result = readings.get(session, year);
+  if (result.state !== "ready") throw new HttpError(409, "Your reading is still loading. Try again in a moment.");
+  // What other years have stays hidden or left out, since this page only listed this year's.
+  const listed = new Set([...result.reading.books.map((b) => b.id), ...result.reading.reads.map((r) => r.bookId)]);
+  const saved = store.choices(user.id);
+  const elsewhere = (saved?.hiddenBooks ?? []).filter((id) => !listed.has(id));
+  const offer = offered(result.reading);
+  const leftOut = {
+    types: [...types, ...(saved?.leftOut.types ?? []).filter((t) => !offer.types.includes(t))],
+    libraries: [...libraries, ...(saved?.leftOut.libraries ?? []).filter((id) => !offer.libraries.some((l) => l.id === id))],
+  };
+  const totals = tally(result.reading, leftOut);
+  if (isEmpty(totals)) throw new HttpError(400, "Nothing is left to show. Leave out less.");
+  store.setChoices(user.id, { name, hiddenBooks: [...new Set([...elsewhere, ...hiddenBooks])], hiddenScenes, leftOut });
+  const covers = readings.coversDir(user.id, year);
+  const data = await composeYear(year, totals, { name, hiddenBooks }, coverFolder(api, covers));
+  const id = randomUUID();
+  const dir = `${folders.projects}/${id}`;
+  try {
+    const video = await buildVideo(data, covers, dir, { theme: theme.id, hiddenScenes, music });
+    projects.set(id, { userId: user.id, year, name });
+    dropOldPreviews(user.id);
+    sendJson(res, 201, { id, ...video });
+  } catch (error) {
+    rmSync(dir, { recursive: true, force: true });
+    throw error;
+  }
+}
+
+function previewFile({ req, res, session, params }: SignedIn) {
+  const [id, path] = params as [string, string];
+  if (projects.get(id)?.userId !== session.user.id) throw new HttpError(404, "Not found.");
+  sendFile(req, res, path === "play.html" ? "web/play.html" : inside(`${folders.projects}/${id}`, path));
+}
+
+async function uploadMusic(context: SignedIn) {
+  const { req, res, url, session } = context;
+  allowGuest(context, "uploads", GUEST_UPLOADS, DAY_MS);
+  const tooLarge = () => new HttpError(413, "That file is over 25 MB.");
+  if (Number(req.headers["content-length"]) > MAX_UPLOAD) throw tooLarge();
+  let size = 0;
+  const limit = new Transform({
+    transform(chunk: Buffer, _encoding, done) {
+      size += chunk.length;
+      done(size > MAX_UPLOAD ? tooLarge() : null, chunk);
+    },
+  });
+  const temporary = `${folders.uploads}/${randomUUID()}.tmp`;
+  try {
+    await pipeline(req, limit, createWriteStream(temporary));
+    await checkMusic(temporary);
+    renameSync(temporary, folders.upload(session.user.id));
+  } finally {
+    rmSync(temporary, { force: true });
+  }
+  const name = (url.searchParams.get("name") ?? "").slice(0, 100) || "Your music";
+  store.setUpload(session.user.id, name);
+  sendJson(res, 201, { name });
+}
+
+function describe(job: Job, line: Job[]) {
+  const share = store.jobShare(job.id);
+  return {
+    id: job.id,
+    year: job.year,
+    name: job.name,
+    inRun: job.in_run === 1,
+    status: job.status,
+    progress: job.progress,
+    ahead: job.status === "queued" ? line.findIndex((j) => j.id === job.id) : 0,
+    deletedAt: job.finished_at && job.finished_at + KEEP_DAYS * DAY_MS,
+    share: share ? { url: `${config.publicUrl}/s/${share.token}`, expiresAt: share.expires_at } : null,
+  };
+}
+
+function listVideos({ res, session }: SignedIn) {
+  const line = store.activeJobs();
+  sendJson(res, 200, store.userJobs(session.user.id).map((job) => describe(job, line)));
+}
+
+async function createVideo(context: SignedIn) {
+  const { req, res, session } = context;
+  const { project } = await readJson(req);
+  const found = typeof project === "string" ? projects.get(project) : undefined;
+  if (!found || found.userId !== session.user.id) throw new HttpError(409, "That preview is gone. Change a setting to build it again.");
+  if (store.activeJobs().some((job) => job.user_id === session.user.id && !job.in_run)) throw new HttpError(409, "You already have a video on the way. Wait for it to finish, or cancel it.");
+  if (session.guest) {
+    const waiting = store.guestJobs(config.bookorbitUrl);
+    if (waiting.length >= GUEST_QUEUE || waiting.filter((job) => job.server === session.server).length >= GUEST_QUEUE_PER_SERVER) throw new HttpError(503, "Many videos are waiting already. Try again later.");
+    allowGuest(context, "videos", GUEST_VIDEOS, DAY_MS);
+  }
+  const id = randomUUID();
+  store.addJob({ id, user_id: session.user.id, year: found.year, name: found.name, project: project as string });
+  renderer.next();
+  sendJson(res, 201, { id });
+}
+
+function ownVideo({ session, params }: SignedIn, finished = true): Job {
+  const job = store.job(params[0]!);
+  const mine = job?.user_id === session.user.id;
+  // Admins can stop any video of a run, but only open those of people an admin added.
+  const managed = job?.in_run === 1 && isAdmin(session) && (job.admin_visible === 1 || (!finished && job.status !== "done"));
+  if (!job || !(mine || managed) || (finished && job.status !== "done")) throw new HttpError(404, "That video no longer exists.");
+  return job;
+}
+
+function deleteVideo(context: SignedIn) {
+  const job = ownVideo(context, false);
+  store.deleteJob(job.id);
+  renderer.cancel(job.id);
+  rmSync(folders.video(job.id), { force: true });
+  sendJson(context.res, 200, {});
+}
+
+const downloadHeader = (job: Job) => ({ "content-disposition": `attachment; filename="orbitwrapped-${job.year}.mp4"` });
+function videoFile(context: SignedIn) {
+  const job = ownVideo(context);
+  sendFile(context.req, context.res, folders.video(job.id), context.url.searchParams.has("download") ? downloadHeader(job) : {});
+}
+
+function shareVideo(context: SignedIn) {
+  const job = ownVideo(context);
+  // The link ends when the video is deleted.
+  store.setShare({ token: randomBytes(24).toString("base64url"), job_id: job.id, expires_at: job.finished_at! + KEEP_DAYS * DAY_MS });
+  sendJson(context.res, 201, describe(job, []));
+}
+
+function unshareVideo(context: SignedIn) {
+  store.deleteShare(ownVideo(context).id);
+  sendJson(context.res, 200, {});
+}
+
+function setInRuns({ session }: SignedIn, joined: boolean) {
+  if (!links || !config.admins.length || session.guest) throw new HttpError(404, "This server has no admin runs.");
+  links.setInRuns(session.user, session.apiKey, joined);
+}
+async function changeRuns(context: SignedIn) {
+  const { joined } = await readJson(context.req);
+  if (typeof joined !== "boolean") throw new HttpError(400, "That request could not be read.");
+  setInRuns(context, joined);
+  sendJson(context.res, 200, {});
+}
+
+/** Forgets a single sign-on link and the key saved with it. */
+function unlink(context: SignedIn) {
+  links?.remove(context.session.user.id);
+  signOut(context);
+}
+
+function adminOverview({ res }: SignedIn) {
+  const line = store.activeJobs();
+  const thisYear = new Date().getFullYear();
+  sendJson(res, 200, {
+    years: Array.from({ length: RUN_YEARS }, (_, i) => thisYear - i),
+    themes: THEMES,
+    tracks: describeTracks(),
+    defaultTrack: DEFAULT_TRACK,
+    people: store.linksInRuns().map((l) => ({ id: l.user_id, name: l.user_name, username: l.username, addedByAdmin: l.origin === "admin", problem: l.problem })),
+    videos: store.runJobs().map((job) => {
+      const { share, ...video } = describe(job, line);
+      const visible = job.admin_visible === 1;
+      return { ...video, name: job.person, problem: job.problem, visible, share: visible ? share : null };
+    }),
+  });
+}
+async function checkPeople({ res }: SignedIn) {
+  await links!.checkAll();
+  sendJson(res, 200, {});
+}
+async function addPerson({ req, res }: SignedIn) {
+  const user = await links!.addForAdmin(readKey((await readJson(req)).key));
+  sendJson(res, 201, { name: user.name });
+}
+function removePerson({ res, params }: SignedIn) {
+  const id = Number(params[0]);
+  if (store.link(id)?.origin !== "admin") throw new HttpError(404, "Only people an admin added can be removed here.");
+  links!.remove(id);
+  sendJson(res, 200, {});
+}
+async function startRun({ req, res }: SignedIn) {
+  const body = await readJson(req);
+  const year = checkYear(integer(body.year, "year"));
+  if (!THEMES.some((t) => t.id === body.theme)) throw new HttpError(400, "Choose a theme.");
+  if (body.music !== null && !TRACKS.some((t) => t.file === body.music)) throw new HttpError(400, "Choose the music again.");
+  const wanted = new Set(list(body.people, "number"));
+  const waiting = new Set(store.runJobs().filter((job) => job.year === year && !job.finished_at).map((job) => job.user_id));
+  const people = store.linksInRuns().filter((l) => wanted.has(l.user_id) && !waiting.has(l.user_id));
+  if (!people.length) throw new HttpError(409, "Choose at least one person who isn't already waiting for a video of that year.");
+  for (const link of people) store.addRunJob({ id: randomUUID(), user_id: link.user_id, year, person: link.user_name, theme: body.theme as string, music: body.music as string | null, admin_visible: link.origin === "admin" ? 1 : 0 });
+  void runs!.next();
+  sendJson(res, 201, { videos: people.length });
+}
+
+function shared(token: string): Job {
+  const share = store.share(token);
+  const job = share && store.job(share.job_id);
+  if (!job) throw new HttpError(404, "This link has expired or was turned off.");
+  return job;
+}
+function showShared({ res, params }: Context) {
+  let page: { status: number; html: string };
+  try {
+    page = { status: 200, html: sharePage(params[0]!, shared(params[0]!)) };
+  } catch (error) {
+    if (!(error instanceof HttpError)) throw error;
+    page = { status: error.status, html: sharePage(null, null) };
+  }
+  res.writeHead(page.status, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }).end(page.html);
+}
+function sharedFile({ req, res, url, params }: Context) {
+  const job = shared(params[0]!);
+  sendFile(req, res, folders.video(job.id), { "cache-control": "private, no-store", ...(url.searchParams.has("download") ? downloadHeader(job) : {}) });
+}
+
+const signedIn = (handler: (context: SignedIn) => unknown) => async (context: Context) => {
+  const token = cookie(context.req, COOKIE);
+  const session = token && sessions.find(token);
+  if (!session) throw new HttpError(401, "Sign in to continue.");
+  try {
+    await handler({ ...context, session });
+  } catch (error) {
+    if (!(error instanceof BookOrbitError) || error.status !== 401) throw error;
+    sessions.signOut(token);
+    throw new HttpError(401, "BookOrbit no longer accepts your API key. Sign in with a new one.");
+  }
+};
+const adminOnly = (handler: (context: SignedIn) => unknown) =>
+  signedIn((context) => {
+    if (!isAdmin(context.session)) throw new HttpError(403, "Only admins can do that.");
+    return handler(context);
+  });
+const file = (path: string) => ({ req, res }: Context) => sendFile(req, res, path);
+
+const ID = "([0-9a-f-]{36})";
+const TOKEN = "([\\w-]{32})";
+const routes: [method: string, path: RegExp, handler: (context: Context) => unknown][] = (
+  [
+    ["GET", "/", file("web/index.html")],
+    ["GET", "/admin", file("web/admin.html")],
+    ["GET", "/(common|app|admin|play)\\.js", ({ req, res, params }) => sendFile(req, res, `web/${params[0]}.js`)],
+    ["GET", "/app\\.css", file("web/app.css")],
+    ["GET", "/icon\\.svg", file("web/icon.svg")],
+    ["GET", "/fonts/(unbounded|figtree)\\.woff2", ({ req, res, params }) => sendFile(req, res, `assets/fonts/${params[0]}.woff2`)],
+    ["GET", "/healthz", ({ res }) => sendJson(res, 200, { ok: true })],
+    ["GET", "/api/options", options],
+    ["GET", "/auth/sso", startSso],
+    ["GET", "/auth/callback", finishSso],
+    ["DELETE", "/api/linking", cancelLinking],
+    ["PUT", "/api/runs", signedIn(changeRuns)],
+    ["DELETE", "/api/link", signedIn(unlink)],
+    ["GET", "/api/admin", adminOnly(adminOverview)],
+    ["POST", "/api/admin/check", adminOnly(checkPeople)],
+    ["POST", "/api/admin/people", adminOnly(addPerson)],
+    ["DELETE", "/api/admin/people/(\\d+)", adminOnly(removePerson)],
+    ["POST", "/api/admin/runs", adminOnly(startRun)],
+    ["POST", "/api/session", signIn],
+    ["DELETE", "/api/session", signOut],
+    ["GET", "/api/overview", signedIn(overview)],
+    ["GET", "/api/years/(\\d{4})", signedIn(readYear)],
+    ["POST", "/api/years/(\\d{4})/refresh", signedIn(refreshYear)],
+    ["PUT", "/api/music", signedIn(uploadMusic)],
+    ["POST", "/api/previews", signedIn(createPreview)],
+    ["GET", `/preview/${ID}/(.+)`, signedIn(previewFile)],
+    ["GET", "/api/videos", signedIn(listVideos)],
+    ["POST", "/api/videos", signedIn(createVideo)],
+    ["DELETE", `/api/videos/${ID}`, signedIn(deleteVideo)],
+    ["GET", `/api/videos/${ID}/file`, signedIn(videoFile)],
+    ["POST", `/api/videos/${ID}/share`, signedIn(shareVideo)],
+    ["DELETE", `/api/videos/${ID}/share`, signedIn(unshareVideo)],
+    ["GET", `/s/${TOKEN}`, showShared],
+    ["GET", `/s/${TOKEN}/video`, sharedFile],
+  ] as [string, string, (context: Context) => unknown][]
+).map(([method, path, handler]) => [method, new RegExp(`^${path}$`), handler]);
+
+async function handle(req: IncomingMessage, res: ServerResponse) {
+  for (const [name, value] of Object.entries(headers)) res.setHeader(name, value);
+  const url = new URL(req.url ?? "/", config.publicUrl);
+  const method = req.method === "HEAD" ? "GET" : req.method;
+  if (method !== "GET" && req.headers.origin !== config.publicUrl) throw new HttpError(403, `Open this app at ${config.publicUrl}. Its PUBLIC_URL setting doesn't match this address.`);
+  const path = decodeURIComponent(url.pathname);
+  for (const [routeMethod, pattern, handler] of routes) {
+    const match = routeMethod === method && pattern.exec(path);
+    if (match) return handler({ req, res, url, params: match.slice(1) });
+  }
+  throw new HttpError(404, "Not found.");
+}
+
+function fail(req: IncomingMessage, res: ServerResponse, error: unknown) {
+  if (res.headersSent) return void res.destroy();
+  if (error instanceof HttpError) return sendJson(res, error.status, { error: error.message });
+  if (error instanceof MusicError) return sendJson(res, 400, { error: `${error.message}.` });
+  if (error instanceof URIError) return sendJson(res, 400, { error: "Not found." });
+  console.error(`${req.method} ${req.url?.replace(/^\/s\/[^/?]+/, "/s/…")}`, error);
+  if (error instanceof BookOrbitError && error.status === 404) return sendJson(res, 502, { error: "This BookOrbit server lacks something OrbitWrapped needs. It has to be version 3.13.0 or newer." });
+  const unreachable = error instanceof BookOrbitError;
+  sendJson(res, unreachable ? 502 : 500, { error: unreachable ? "BookOrbit isn't answering properly. Try again in a minute." : "Something went wrong. The app's log has the details." });
+}
+
+const server = createServer((req, res) => {
+  handle(req, res).catch((error: unknown) => fail(req, res, error));
+});
+
+const tidy = () => {
+  sessions.dropIdle();
+  limits.tidy();
+  cleanUp(store, folders);
+};
+tidy();
+setInterval(tidy, HOUR_MS);
+renderer.start();
+void runs?.next();
+server.listen(config.port, () => console.log(`OrbitWrapped is ready at ${config.publicUrl}, reading from ${config.bookorbitUrl}${config.guests ? " and servers people bring" : ""}`));
+
+for (const signal of ["SIGTERM", "SIGINT"] as const) {
+  process.on(signal, () => {
+    renderer.stop();
+    server.close();
+    process.exit(0);
+  });
+}

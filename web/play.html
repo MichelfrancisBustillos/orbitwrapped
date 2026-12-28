@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Preview</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #071018; overflow: hidden; }
+  iframe { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; border: 0; transform-origin: 0 0; pointer-events: none; }
+  button { position: absolute; border: 0; padding: 0; background: none; cursor: pointer; }
+  #toggle { inset: 0; width: 100%; height: 100%; }
+  #toggle span { position: absolute; left: 50%; top: 76%; width: 76px; height: 76px; margin: -38px; border-radius: 50%; background: #F4ECDD; box-shadow: 0 6px 30px rgb(0 0 0 / .45); transition: opacity .2s; }
+  #toggle span::after { content: ""; position: absolute; left: 30px; top: 23px; border: solid transparent; border-width: 15px 0 15px 24px; border-left-color: #071018; }
+  .playing #toggle span { opacity: 0; }
+  #bar { position: absolute; left: 14px; right: 14px; bottom: 10px; display: flex; align-items: center; gap: 12px; font: 600 13px system-ui, sans-serif; color: #F4ECDD; background: rgb(7 16 24 / .8); border-radius: 18px; padding: 4px 14px; }
+  #seek { flex: 1; min-width: 0; height: 24px; margin: 0; accent-color: #FFB547; }
+  output { font-variant-numeric: tabular-nums; }
+  button:focus-visible, input:focus-visible { outline: 3px solid #5CC8BE; outline-offset: -4px; }
+</style>
+</head>
+<body>
+<iframe id="video" src="index.html" title="Video preview" tabindex="-1"></iframe>
+<button id="toggle" aria-label="Play"><span></span></button>
+<div id="bar"><input id="seek" type="range" min="0" step="0.01" value="0" aria-label="Position"><output id="time"></output></div>
+<script src="/play.js"></script>
+</body>
+</html>
