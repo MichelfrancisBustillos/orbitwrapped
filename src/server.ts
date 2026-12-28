@@ -4,6 +4,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { readAddress } from "./address.ts";
+import { Admins } from "./admins.ts";
 import { BookOrbit, BookOrbitError, whoSignsIn } from "./bookorbit.ts";
 import { cleanUp } from "./cleanup.ts";
 import { composeInsights } from "./compose-insights.ts";
@@ -21,7 +22,7 @@ import { TYPES, type Reading } from "./reading.ts";
 import { Readings } from "./readings.ts";
 import { Renderer } from "./renderer.ts";
 import { Runs } from "./runs.ts";
-import { Sessions, type Session } from "./sessions.ts";
+import { Sessions, type Session, type SsoProof, type User } from "./sessions.ts";
 import { integer as wholeNumber, listOf, object } from "./shape.ts";
 import { sharePage } from "./share-page.ts";
 import { Sso, type Identity } from "./sso.ts";
@@ -69,13 +70,14 @@ const limits = new Limits();
 const links = box && new Links(store, config.bookorbitUrl, box);
 const sso = config.sso && new Sso(config.sso, config.publicUrl);
 const insights = config.adminKey ? new InsightsReader(new BookOrbit(config.bookorbitUrl, config.adminKey, false)) : null;
+const admins = new Admins(config.admins, insights);
 const readings = new Readings(folders.users, insights);
 const noGpu = config.gpu ? await gpuProblem() : null;
 if (noGpu) console.error(`GPU is true, but the graphics card can't be used, so videos are created without it: ${noGpu}`);
 const renderer = new Renderer(store, (id) => `${folders.projects}/${id}`, folders.video, `${config.dataDir}/rendering`, config.gpu && !noGpu);
 const runs = links && new Runs(store, links, renderer, folders.projects, `${config.dataDir}/preparing`);
 /** People who proved who they are but have no working key saved yet. */
-const linking = new Map<string, { subject: string; name: string; expiresAt: number }>();
+const linking = new Map<string, { subject: string; name: string; sso: SsoProof; expiresAt: number }>();
 /** Previews built since the app started. */
 const projects = new Map<string, { userId: number; year: number; name: string }>();
 
@@ -103,8 +105,6 @@ const checkYear = (year: number) => {
   return year;
 };
 
-/** Only for people of this app's own server. Another server could claim any username. */
-const isAdmin = (session: Session) => !session.guest && config.admins.includes(session.user.username);
 /** Lets a guest do something that costs this machine time or space, unless they did too much of it. */
 function allowGuest({ req, session }: SignedIn, what: string, most: number, windowMs: number) {
   if (!session.guest) return;
@@ -140,10 +140,10 @@ function options({ req, res }: Context) {
   });
 }
 
-async function startSso({ res }: Context) {
+async function startSso({ res, url: asked }: Context) {
   if (!sso) throw new HttpError(404, "Not found.");
   try {
-    const { url, state } = await sso.begin();
+    const { url, state } = await sso.begin(asked.searchParams.get("to") === "admin" ? "/admin" : "/");
     // Lax, because the browser comes back from another site.
     setCookie(res, STATE_COOKIE, state, SSO_SECONDS, "Lax");
     redirect(res, url);
@@ -164,12 +164,16 @@ async function finishSso({ req, res, url }: Context) {
     console.error(`Single sign-on failed: ${error instanceof Error ? error.message : error}`);
     return redirect(res, "/?sso=failed");
   }
+  const proof: SsoProof = { inAdminGroup: who.inAdminGroup, at: Date.now() };
+  const enter = ({ user, token }: { user: User; token: string }) => {
+    store.recordSignIn(user.id, user.name, user.username);
+    setCookie(res, COOKIE, token, null);
+    redirect(res, who.returnTo);
+  };
   const key = links.keyOf(who.subject);
   try {
     if (key) {
-      const { token } = await sessions.signIn(config.bookorbitUrl, key, false);
-      setCookie(res, COOKIE, token, null);
-      return redirect(res, "/");
+      return enter(await sessions.signIn(config.bookorbitUrl, key, false, proof));
     }
   } catch (error) {
     if (!refusedKey(error)) {
@@ -179,17 +183,14 @@ async function finishSso({ req, res, url }: Context) {
   }
   try {
     const person = insights && who.username ? await insights.find(who.username) : null;
-    if (person) {
-      setCookie(res, COOKIE, sessions.signInShared(person, who.subject, insights!.api), null);
-      return redirect(res, "/");
-    }
+    if (person) return enter(sessions.signInShared(person, who.subject, insights!.api, proof));
   } catch (error) {
     console.error("Single sign-on could not look up the account in BookOrbit:", error);
     return redirect(res, "/?sso=failed");
   }
   for (const [id, { expiresAt }] of linking) if (expiresAt < Date.now()) linking.delete(id);
   const id = randomBytes(32).toString("base64url");
-  linking.set(id, { subject: who.subject, name: who.name || sso.name, expiresAt: Date.now() + SSO_SECONDS * 1000 });
+  linking.set(id, { subject: who.subject, name: who.name || sso.name, sso: proof, expiresAt: Date.now() + SSO_SECONDS * 1000 });
   setCookie(res, LINK_COOKIE, id, SSO_SECONDS);
   redirect(res, key ? "/?sso=renew" : insights ? "/?sso=unknown" : "/");
 }
@@ -217,9 +218,9 @@ function chooseServer(body: Record<string, unknown>, who: string): string {
 }
 
 /** Starts a session with a key. Wrong keys are counted, so nobody can keep guessing. */
-async function openSession(who: string, server: string, key: string, remember: boolean) {
+async function openSession(who: string, server: string, key: string, remember: boolean, sso: SsoProof | null) {
   try {
-    return await sessions.signIn(server, key, remember);
+    return await sessions.signIn(server, key, remember, sso);
   } catch (error) {
     if (!(error instanceof BookOrbitError)) throw error;
     limits.count(`failed ${who}`);
@@ -243,12 +244,13 @@ async function signIn({ req, res }: Context) {
   if (body.link === true && !link) throw new HttpError(409, "That took too long. Reload the page and sign in again.");
   // Single sign-on is only for this app's own server.
   const server = link ? config.bookorbitUrl : chooseServer(body, who);
-  const { user, token, maxAge } = await openSession(who, server, key, body.remember === true && !link);
+  const { user, token, maxAge } = await openSession(who, server, key, body.remember === true && !link, link?.sso ?? null);
   if (link) {
     links!.linkSubject(user, key, link.subject);
     linking.delete(cookie(req, LINK_COOKIE)!);
     setCookie(res, LINK_COOKIE, "", 0);
   } else links?.renew(user, key);
+  store.recordSignIn(user.id, user.name, user.username);
   setCookie(res, COOKIE, token, maxAge);
   sendJson(res, 200, {});
 }
@@ -268,7 +270,9 @@ async function signInWithPassword({ req, res }: Context) {
     throw error;
   });
   if (mustChangePassword) throw new HttpError(400, "Open BookOrbit and choose your own password first.");
-  setCookie(res, COOKIE, sessions.signInShared(person, null, insights.api), null);
+  const { user, token } = sessions.signInShared(person, null, insights.api, null);
+  store.recordSignIn(user.id, user.name, user.username);
+  setCookie(res, COOKIE, token, null);
   sendJson(res, 200, {});
 }
 
@@ -280,7 +284,7 @@ async function addOwnKey({ req, res, session }: SignedIn) {
   const key = readKey((await readJson(req)).key);
   const { subject } = session.shared;
   // Without single sign-on there is nothing to link the key to, so it is saved for this device instead.
-  const { user, token, maxAge } = await openSession(who, config.bookorbitUrl, key, subject === null);
+  const { user, token, maxAge } = await openSession(who, config.bookorbitUrl, key, subject === null, session.sso);
   if (user.id !== session.user.id) {
     sessions.signOut(token);
     throw new HttpError(400, "That key belongs to someone else's BookOrbit account.");
@@ -323,9 +327,10 @@ async function overview({ res, session }: SignedIn) {
     defaultTrack: DEFAULT_TRACK,
     upload: store.upload(session.user.id)?.name ?? null,
     keepDays: KEEP_DAYS,
-    admin: isAdmin(session),
-    // Null when there are no admins to run anything.
-    runs: config.admins.length && !session.guest && !session.shared ? { joined: link?.in_runs === 1, addedByAdmin: link?.origin === "admin" } : null,
+    // Someone whose admin rights have to be confirmed gets the link too, because opening it does that.
+    admin: (await admins.standing(session)) !== "no",
+    // Null when they can't be in admin runs.
+    runs: links && !session.guest && !session.shared ? { joined: link?.in_runs === 1, addedByAdmin: link?.origin === "admin" } : null,
     sso: link?.subject && sso ? sso.name : null,
   });
 }
@@ -506,43 +511,50 @@ async function createVideo(context: SignedIn) {
   sendJson(res, 201, { id });
 }
 
-function ownVideo({ session, params }: SignedIn, finished = true): Job {
+async function ownVideo({ session, params }: SignedIn, finished = true): Promise<Job> {
   const job = store.job(params[0]!);
   const mine = job?.user_id === session.user.id;
   // Admins can stop any video of a run, but only open those of people an admin added.
-  const managed = job?.in_run === 1 && isAdmin(session) && (job.admin_visible === 1 || (!finished && job.status !== "done"));
+  const managed = !mine && job?.in_run === 1 && (job.admin_visible === 1 || (!finished && job.status !== "done")) && (await admins.standing(session)) === "admin";
   if (!job || !(mine || managed) || (finished && job.status !== "done")) throw new HttpError(404, "That video no longer exists.");
   return job;
 }
 
-function deleteVideo(context: SignedIn) {
-  const job = ownVideo(context, false);
+async function deleteVideo(context: SignedIn) {
+  const job = await ownVideo(context, false);
   store.deleteJob(job.id);
   renderer.cancel(job.id);
   rmSync(folders.video(job.id), { force: true });
   sendJson(context.res, 200, {});
 }
 
+/** Admins see who exported a video. An admin who takes someone else's doesn't make that person one of them. */
+function noteExport({ session }: SignedIn, job: Job) {
+  if (job.user_id === session.user.id) store.markExported(session.user.id);
+}
 const downloadHeader = (job: Job) => ({ "content-disposition": `attachment; filename="orbitwrapped-${job.year}.mp4"` });
-function videoFile(context: SignedIn) {
-  const job = ownVideo(context);
-  sendFile(context.req, context.res, folders.video(job.id), context.url.searchParams.has("download") ? downloadHeader(job) : {});
+async function videoFile(context: SignedIn) {
+  const job = await ownVideo(context);
+  const download = context.url.searchParams.has("download");
+  if (download) noteExport(context, job);
+  sendFile(context.req, context.res, folders.video(job.id), download ? downloadHeader(job) : {});
 }
 
-function shareVideo(context: SignedIn) {
-  const job = ownVideo(context);
+async function shareVideo(context: SignedIn) {
+  const job = await ownVideo(context);
   // The link ends when the video is deleted.
   store.setShare({ token: randomBytes(24).toString("base64url"), job_id: job.id, expires_at: job.finished_at! + KEEP_DAYS * DAY_MS });
+  noteExport(context, job);
   sendJson(context.res, 201, describe(job, []));
 }
 
-function unshareVideo(context: SignedIn) {
-  store.deleteShare(ownVideo(context).id);
+async function unshareVideo(context: SignedIn) {
+  store.deleteShare((await ownVideo(context)).id);
   sendJson(context.res, 200, {});
 }
 
 function setInRuns({ session }: SignedIn, joined: boolean) {
-  if (!links || !config.admins.length || session.guest || session.shared) throw new HttpError(404, "This server has no admin runs.");
+  if (!links || session.guest || session.shared) throw new HttpError(404, "This server has no admin runs.");
   links.setInRuns(session.user, session.apiKey, joined);
 }
 async function changeRuns(context: SignedIn) {
@@ -562,6 +574,8 @@ function adminOverview({ res }: SignedIn) {
   const line = store.activeJobs();
   const thisYear = new Date().getFullYear();
   sendJson(res, 200, {
+    // Runs use saved keys, so there are none without a secret to encrypt those.
+    runs: links !== null,
     years: Array.from({ length: RUN_YEARS }, (_, i) => thisYear - i),
     themes: THEMES,
     tracks: describeTracks(),
@@ -573,6 +587,10 @@ function adminOverview({ res }: SignedIn) {
       return { ...video, name: job.person, problem: job.problem, visible, share: visible ? share : null };
     }),
   });
+}
+/** Who has used this app. Never what they read, nor their keys. */
+function listReaders({ res }: SignedIn) {
+  sendJson(res, 200, store.people().map((p) => ({ name: p.name, username: p.username, server: p.server === config.bookorbitUrl ? null : new URL(p.server).host, firstSignIn: p.first_at, lastSignIn: p.last_at, madeVideo: p.made_video === 1, exported: p.exported === 1 })));
 }
 async function checkPeople({ res }: SignedIn) {
   await links!.checkAll();
@@ -637,10 +655,24 @@ const signedIn = (handler: (context: SignedIn) => unknown) => async (context: Co
   }
 };
 const adminOnly = (handler: (context: SignedIn) => unknown) =>
-  signedIn((context) => {
-    if (!isAdmin(context.session)) throw new HttpError(403, "Only admins can do that.");
+  signedIn(async (context) => {
+    const standing = await admins.standing(context.session);
+    if (standing === "expired") throw new HttpError(403, "Reload this page to confirm that you're still an admin.");
+    if (standing === "no") throw new HttpError(403, "Only admins can do that.");
     return handler(context);
   });
+const runsOnly = (handler: (context: SignedIn) => unknown) =>
+  adminOnly((context) => {
+    if (!links) throw new HttpError(404, "Admin runs need the ORBITWRAPPED_SECRET setting.");
+    return handler(context);
+  });
+/** The page itself holds nothing secret. Someone whose rights have to be confirmed goes through single sign-on first. */
+async function adminPage({ req, res }: Context) {
+  const session = sessions.find(cookie(req, COOKIE) ?? "");
+  // The page's own requests report any problem with asking BookOrbit.
+  if (session && (await admins.standing(session).catch(() => "no")) === "expired") return redirect(res, "/auth/sso?to=admin");
+  sendFile(req, res, "web/admin.html");
+}
 const file = (path: string) => ({ req, res }: Context) => sendFile(req, res, path);
 
 const ID = "([0-9a-f-]{36})";
@@ -648,7 +680,7 @@ const TOKEN = "([\\w-]{32})";
 const routes: [method: string, path: RegExp, handler: (context: Context) => unknown][] = (
   [
     ["GET", "/", file("web/index.html")],
-    ["GET", "/admin", file("web/admin.html")],
+    ["GET", "/admin", adminPage],
     ["GET", "/(common|app|admin|play)\\.js", ({ req, res, params }) => sendFile(req, res, `web/${params[0]}.js`)],
     ["GET", "/app\\.css", file("web/app.css")],
     ["GET", "/icon\\.svg", file("web/icon.svg")],
@@ -661,10 +693,11 @@ const routes: [method: string, path: RegExp, handler: (context: Context) => unkn
     ["PUT", "/api/runs", signedIn(changeRuns)],
     ["DELETE", "/api/link", signedIn(unlink)],
     ["GET", "/api/admin", adminOnly(adminOverview)],
-    ["POST", "/api/admin/check", adminOnly(checkPeople)],
-    ["POST", "/api/admin/people", adminOnly(addPerson)],
-    ["DELETE", "/api/admin/people/(\\d+)", adminOnly(removePerson)],
-    ["POST", "/api/admin/runs", adminOnly(startRun)],
+    ["GET", "/api/admin/readers", adminOnly(listReaders)],
+    ["POST", "/api/admin/check", runsOnly(checkPeople)],
+    ["POST", "/api/admin/people", runsOnly(addPerson)],
+    ["DELETE", "/api/admin/people/(\\d+)", runsOnly(removePerson)],
+    ["POST", "/api/admin/runs", runsOnly(startRun)],
     ["POST", "/api/session", signIn],
     ["POST", "/api/session/password", signInWithPassword],
     ["DELETE", "/api/session", signOut],

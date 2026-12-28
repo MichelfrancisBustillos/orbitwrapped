@@ -45,12 +45,13 @@
     </div>
     <label for="key">BookOrbit API key</label>
     <input id="key" type="password" autocomplete="off" spellcheck="false" required aria-describedby="key-help">
-    <p id="key-help" class="hint">In BookOrbit, open Settings, You, API keys. Create a key with Read access and no permissions.</p>
+    <p id="key-help" class="hint">In BookOrbit, open Settings, You, API keys. Create a key with Read access and no permissions. BookOrbit admins who want to use this site's admin console also need to turn on Administrator access.</p>
     <label class="check" id="remember-row" hidden><input id="remember" type="checkbox"> <span>Keep me signed in on this device<small>Saves your key on this server, encrypted, until you sign out.</small></span></label>
     <button class="button">Sign in</button>
     <p class="error" role="alert"></p>
   </form>
   <button type="button" class="quiet" id="use-password" hidden>Use your BookOrbit password instead</button>
+  <p class="hint" id="seen-by-admins">Admins of this site can see when you signed in, and whether you created and exported a video. That list never shows what you read, or your key.</p>
 </main>
 
 <main id="studio" hidden>

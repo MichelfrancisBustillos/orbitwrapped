@@ -37,8 +37,8 @@ function errorCode(body: Buffer): string | null {
   }
 }
 
-/** The ID is BookOrbit's own, so it only means something together with the server. */
-export type Person = { id: number; name: string; username: string };
+/** The ID is BookOrbit's own, so it only means something together with the server. `admin` is whether BookOrbit says they are one of its admins. */
+export type Person = { id: number; name: string; username: string; admin: boolean };
 
 /**
  * Reads from one BookOrbit server as one user, or as nobody without a key. Never changes anything there, and never follows redirects.
@@ -152,10 +152,10 @@ export class BookOrbit {
   }
 }
 
-const personShape = { id: integer, name: nullable(text), username: text };
-const toPerson = ({ id, name, username }: { id: number; name: string | null; username: string }): Person => ({ id, name: (name?.trim() || username).slice(0, 100), username });
+export const personShape = { id: integer, name: nullable(text), username: text, isSuperuser: (value: unknown) => value === true };
+export const toPerson = ({ id, name, username, isSuperuser }: { id: number; name: string | null; username: string; isSuperuser: boolean }): Person => ({ id, name: (name?.trim() || username).slice(0, 100), username, admin: isSuperuser });
 
-/** The person a key belongs to. */
+/** The person a key belongs to. BookOrbit only calls them an admin when the key was created with administrator access. */
 export async function whoIs(api: BookOrbit): Promise<Person> {
   return toPerson(await api.get("/auth/me", object(personShape)));
 }

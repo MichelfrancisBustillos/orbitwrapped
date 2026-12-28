@@ -1,20 +1,25 @@
 // A stand-in for BookOrbit with one invented reading year, for tests and for trying the app without a real server.
-// Run: node test/fake-bookorbit.ts [port]   Keys: "alex-key", "bo-key", "cy-key", and "admin-key" for what people share.
+// Run: node test/fake-bookorbit.ts [port]   Keys: "alex-key", "bo-key", "cy-key", "dee-key" and "dee-plain-key" for an admin's key with and without administrator access, and "admin-key" for what people share.
 // Passwords are the username followed by "-password".
 import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 
-const USERS: Record<string, { id: number; name: string; username: string }> = {
+const DEE = { id: 4, name: "Dee", username: "dee", isSuperuser: true };
+export const KEYS: Record<string, { id: number; name: string; username: string; isSuperuser?: boolean }> = {
   "alex-key": { id: 1, name: "Alex Example", username: "alex" },
   "bo-key": { id: 2, name: "Bo", username: "bo" },
   "cy-key": { id: 3, name: "Cy", username: "cy" },
-  "admin-key": { id: 9, name: "Ada", username: "ada" },
+  "dee-key": DEE,
+  "dee-plain-key": DEE,
+  "admin-key": { id: 9, name: "Ada", username: "ada", isSuperuser: true },
 };
+/** Everyone once, however many keys they have. */
+const people = () => [...new Map(Object.values(KEYS).map((u) => [u.id, u])).values()];
 /** What the clock says for shared insights, and how often each person's were opened. Tests use both. */
 export const clock = { now: () => Date.now() };
 export const views: number[] = [];
 /** What each person shares with BookOrbit's admins, and keys that were revoked. Tests change both. */
-export const sharing: Record<number, string> = { 1: "private", 2: "detailed", 3: "private" };
+export const sharing: Record<number, string> = { 1: "private", 2: "detailed", 3: "private", 4: "private" };
 export const revoked = new Set<string>();
 /** Sessions opened with a password and not closed yet, and what BookOrbit answers instead of signing someone in. Tests use both. */
 export const openSessions = new Set<string>();
@@ -69,7 +74,7 @@ function answer(path: string, query: URLSearchParams, user: { id: number }): unk
   const year = Number(query.get("year") ?? query.get("period"));
   const has = year === YEAR;
   if (path === "/auth/me") return user;
-  if (path === "/account-activity" && user.id === 9) return { items: Object.values(USERS).filter((u) => u.username.includes(query.get("search")!.toLowerCase())).map((u) => ({ ...u, active: true })) };
+  if (path === "/account-activity" && user.id === 9) return { items: people().filter((u) => u.username.includes(query.get("search")!.toLowerCase())).map((u) => ({ ...u, active: true })) };
   if (path === "/reading-insights-sharing/me") return { sharingLevel: sharing[user.id] };
   if (path === "/reading-history/summary") return { years: [{ year: YEAR, reads: 12 }], books: has ? 12 : year === YEAR - 1 ? 9 : 0, pages: has ? 4200 : 0, seconds: has ? total : 0, goal: has ? { target: 10, reached: 12 } : null };
   if (path === "/reading-history") {
@@ -113,7 +118,7 @@ async function handleLogin(path: string, req: IncomingMessage, res: ServerRespon
   }
   login.tries++;
   if (login.refuse) return reply(login.refuse.status, login.refuse);
-  const user = Object.values(USERS).find((u) => u.username === String(body.username).toLowerCase());
+  const user = Object.values(KEYS).find((u) => u.username === String(body.username).toLowerCase());
   if (!user || body.password !== `${user.username}-password`) return reply(401, {});
   if (body.clientKind !== "native") return reply(200, { user });
   const refreshToken = `refresh-${login.tries}`;
@@ -125,7 +130,8 @@ export function handle(req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url!, "http://fake");
   if (req.method === "POST" && /\/auth\/(login|logout)$/.test(url.pathname)) return void handleLogin(url.pathname.replace("/api/v1", ""), req, res);
   const key = String(req.headers["x-api-key"]);
-  const user = USERS[key];
+  // A key without administrator access hides that its owner is an admin.
+  const user = key === "dee-plain-key" ? { ...KEYS[key]!, isSuperuser: false } : KEYS[key];
   if (!user || revoked.has(key)) return res.writeHead(401).end("{}");
   const path = url.pathname.replace("/api/v1", "");
   const cover = /^\/books\/(\d+)\/cover$/.exec(path);
