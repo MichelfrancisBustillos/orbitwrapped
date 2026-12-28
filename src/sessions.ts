@@ -9,8 +9,10 @@ const SAVED_MS = 90 * DAY_MS;
 
 /** `id` is this app's own number for one person on one server. BookOrbit's numbers repeat from server to server. */
 export type User = { id: number; name: string; username: string };
-/** `guest` is someone from another server than the one this app was set up for. */
-export type Session = { user: User; api: BookOrbit; server: string; guest: boolean } & (
+/** What single sign-on said about someone, and when. */
+export type SsoProof = { inAdminGroup: boolean; at: number };
+/** `guest` is someone from another server than the one this app was set up for. `sso` is null for people who signed in with a key alone. */
+export type Session = { user: User; api: BookOrbit; server: string; guest: boolean; sso: SsoProof | null } & (
   | { apiKey: string; shared: null }
   /** Someone without a key. `api` then belongs to an admin, so it must only be used for what this person shares. */
   | { apiKey: null; shared: { person: Person; subject: string } }
@@ -37,6 +39,7 @@ export class Sessions {
     this.#store = store;
     this.#access = access;
     this.#box = box;
+    store.addRememberedPeople(SAVED_MS);
   }
 
   /** Changing the code, or no longer allowing guests, ends the guests' saved sessions. */
@@ -50,17 +53,17 @@ export class Sessions {
   }
 
   /** Signs in someone who proved who they are, without a key of their own. Lasts until they leave or the app restarts. */
-  signInShared(person: Person, subject: string, api: BookOrbit): string {
+  signInShared(person: Person, subject: string, api: BookOrbit, sso: SsoProof): { user: User; token: string } {
     const server = this.#access.home;
     const user = { id: this.#store.account(server, person.id), name: person.name, username: person.username };
-    return this.#open({ user, api, apiKey: null, server, guest: false, shared: { person, subject } });
+    return { user, token: this.#open({ user, api, apiKey: null, server, guest: false, sso, shared: { person, subject } }) };
   }
 
   /** Returns a session token, with how long its cookie lasts. */
-  async signIn(server: string, apiKey: string, remember: boolean): Promise<{ user: User; token: string; maxAge: number | null }> {
+  async signIn(server: string, apiKey: string, remember: boolean, sso: SsoProof | null): Promise<{ user: User; token: string; maxAge: number | null }> {
     const guest = server !== this.#access.home;
     const { user, api } = await identify(this.#store, server, apiKey, guest);
-    const token = this.#open({ user, api, apiKey, server, guest, shared: null });
+    const token = this.#open({ user, api, apiKey, server, guest, sso, shared: null });
     if (!remember || !this.#box) return { user, token, maxAge: null };
     this.#store.saveSession({ token_hash: hash(token), server, pass: this.#pass(), user_id: user.id, user_name: user.name, username: user.username, api_key: this.#box.seal(apiKey), expires_at: Date.now() + SAVED_MS });
     return { user, token, maxAge: SAVED_MS / 1000 };
@@ -82,7 +85,7 @@ export class Sessions {
     }
     const { server } = saved;
     const guest = server !== this.#access.home;
-    const session: Session & { usedAt: number } = { shared: null, user: { id: saved.user_id, name: saved.user_name, username: saved.username }, api: new BookOrbit(server, apiKey, guest), apiKey, server, guest, usedAt: Date.now() };
+    const session: Session & { usedAt: number } = { shared: null, sso: null, user: { id: saved.user_id, name: saved.user_name, username: saved.username }, api: new BookOrbit(server, apiKey, guest), apiKey, server, guest, usedAt: Date.now() };
     this.#active.set(key, session);
     return session;
   }

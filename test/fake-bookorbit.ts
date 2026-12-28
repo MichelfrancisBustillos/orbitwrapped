@@ -1,13 +1,15 @@
 // A stand-in for BookOrbit with one invented reading year, for tests and for trying the app without a real server.
-// Run: node test/fake-bookorbit.ts [port]   Keys: "alex-key", "bo-key", "cy-key", and "admin-key" for what people share.
+// Run: node test/fake-bookorbit.ts [port]   Keys: "alex-key", "bo-key", "cy-key", "dee-key" and "dee-plain-key" for an admin's key with and without administrator access, and "admin-key" for what people share.
 import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 
-const USERS: Record<string, { id: number; name: string; username: string }> = {
+export const KEYS: Record<string, { id: number; name: string; username: string; isSuperuser?: boolean }> = {
   "alex-key": { id: 1, name: "Alex Example", username: "alex" },
   "bo-key": { id: 2, name: "Bo", username: "bo" },
   "cy-key": { id: 3, name: "Cy", username: "cy" },
-  "admin-key": { id: 9, name: "Ada", username: "ada" },
+  "dee-key": { id: 4, name: "Dee", username: "dee", isSuperuser: true },
+  "dee-plain-key": { id: 4, name: "Dee", username: "dee", isSuperuser: false },
+  "admin-key": { id: 9, name: "Ada", username: "ada", isSuperuser: true },
 };
 /** What the clock says for shared insights, and how often each person's were opened. Tests use both. */
 export const clock = { now: () => Date.now() };
@@ -65,7 +67,7 @@ function answer(path: string, query: URLSearchParams, user: { id: number }): unk
   const year = Number(query.get("year") ?? query.get("period"));
   const has = year === YEAR;
   if (path === "/auth/me") return user;
-  if (path === "/account-activity" && user.id === 9) return { items: Object.values(USERS).filter((u) => u.username.includes(query.get("search")!.toLowerCase())).map((u) => ({ ...u, active: true })) };
+  if (path === "/account-activity" && user.id === 9) return { items: Object.values(KEYS).filter((u) => u.username.includes(query.get("search")!.toLowerCase())).map((u) => ({ ...u, active: true })) };
   if (path === "/reading-insights-sharing/me") return { sharingLevel: sharing[user.id] };
   if (path === "/reading-history/summary") return { years: [{ year: YEAR, reads: 12 }], books: has ? 12 : year === YEAR - 1 ? 9 : 0, pages: has ? 4200 : 0, seconds: has ? total : 0, goal: has ? { target: 10, reached: 12 } : null };
   if (path === "/reading-history") {
@@ -99,7 +101,7 @@ function answer(path: string, query: URLSearchParams, user: { id: number }): unk
 export function handle(req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url!, "http://fake");
   const key = String(req.headers["x-api-key"]);
-  const user = USERS[key];
+  const user = KEYS[key];
   if (!user || revoked.has(key)) return res.writeHead(401).end("{}");
   const path = url.pathname.replace("/api/v1", "");
   const cover = /^\/books\/(\d+)\/cover$/.exec(path);

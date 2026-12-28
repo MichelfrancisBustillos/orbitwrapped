@@ -5,11 +5,11 @@ const MAX_WAITING = 1000;
 const TIMEOUT_MS = 15_000;
 const CLOCK_SKEW = 60;
 
-export type SsoSettings = { issuer: string; clientId: string; clientSecret: string; name: string };
-/** `username` can change, or be missing. */
-export type Identity = { subject: string; name: string; username: string | null };
+export type SsoSettings = { issuer: string; clientId: string; clientSecret: string; name: string; adminGroup: string | null; groupsClaim: string };
+/** `username` can change, or be missing. `returnTo` is the page the sign-in was started for. */
+export type Identity = { subject: string; name: string; username: string | null; inAdminGroup: boolean; returnTo: string };
 type Provider = { issuer: string; authorization_endpoint: string; token_endpoint: string; jwks_uri: string; token_endpoint_auth_methods_supported?: string[] };
-type Claims = { iss?: string; sub?: string; aud?: string | string[]; azp?: string; exp?: number; nonce?: string; name?: string; preferred_username?: string };
+type Claims = { iss?: string; sub?: string; aud?: string | string[]; azp?: string; exp?: number; nonce?: string; name?: string; preferred_username?: string; [claim: string]: unknown };
 
 const random = () => randomBytes(32).toString("base64url");
 const decode = <T>(part: string | undefined) => JSON.parse(Buffer.from(part ?? "", "base64url").toString("utf8")) as T;
@@ -25,7 +25,7 @@ export class Sso {
   readonly name: string;
   readonly #settings: SsoSettings;
   readonly #redirectUri: string;
-  readonly #waiting = new Map<string, { nonce: string; verifier: string; expiresAt: number }>();
+  readonly #waiting = new Map<string, { nonce: string; verifier: string; returnTo: string; expiresAt: number }>();
   constructor(settings: SsoSettings, publicUrl: string) {
     this.name = settings.name;
     this.#settings = settings;
@@ -40,13 +40,13 @@ export class Sso {
   }
 
   /** Where to send someone, and the state their browser has to bring back. */
-  async begin(): Promise<{ url: string; state: string }> {
+  async begin(returnTo: string): Promise<{ url: string; state: string }> {
     const provider = await this.#provider();
     for (const [state, { expiresAt }] of this.#waiting) if (expiresAt < Date.now() || this.#waiting.size >= MAX_WAITING) this.#waiting.delete(state);
     const state = random();
     const nonce = random();
     const verifier = random();
-    this.#waiting.set(state, { nonce, verifier, expiresAt: Date.now() + WAIT_MS });
+    this.#waiting.set(state, { nonce, verifier, returnTo, expiresAt: Date.now() + WAIT_MS });
     const url = new URL(provider.authorization_endpoint);
     const query = { response_type: "code", client_id: this.#settings.clientId, redirect_uri: this.#redirectUri, scope: "openid profile", state, nonce, code_challenge: createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256" };
     for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
@@ -82,7 +82,14 @@ export class Sso {
     if (!claims.exp || claims.exp + CLOCK_SKEW < Date.now() / 1000) throw new Error("the ID token has expired");
     if (claims.nonce !== waiting.nonce) throw new Error("the ID token belongs to another sign-in");
     if (!claims.sub) throw new Error("the ID token names nobody");
-    return { subject: `${claims.iss}|${claims.sub}`, name: claims.name || claims.preferred_username || "", username: claims.preferred_username || null };
+    return { subject: `${claims.iss}|${claims.sub}`, name: claims.name || claims.preferred_username || "", username: claims.preferred_username || null, inAdminGroup: this.#inAdminGroup(claims), returnTo: waiting.returnTo };
+  }
+
+  #inAdminGroup(claims: Claims): boolean {
+    const { adminGroup, groupsClaim } = this.#settings;
+    if (!adminGroup) return false;
+    if (claims[groupsClaim] === undefined) console.error(`The ID token has no "${groupsClaim}" claim, so OIDC_ADMIN_GROUP makes nobody an admin.`);
+    return [claims[groupsClaim]].flat().includes(adminGroup);
   }
 }
 

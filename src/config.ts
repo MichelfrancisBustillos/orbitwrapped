@@ -22,9 +22,15 @@ if (inviteCode && otherServers === "false") throw new Error("INVITE_CODE needs O
 if (inviteCode && inviteCode.length < 8) throw new Error("INVITE_CODE must be at least 8 characters");
 
 function ssoSettings(): SsoSettings | null {
-  if (!process.env.OIDC_ISSUER?.trim()) return null;
+  const adminGroup = process.env.OIDC_ADMIN_GROUP?.trim() || null;
+  const groupsClaim = process.env.OIDC_GROUPS_CLAIM?.trim() || null;
+  if (groupsClaim && !adminGroup) throw new Error("OIDC_GROUPS_CLAIM needs OIDC_ADMIN_GROUP, because groups are only used to find admins");
+  if (!process.env.OIDC_ISSUER?.trim()) {
+    if (adminGroup) throw new Error("OIDC_ADMIN_GROUP needs OIDC_ISSUER, because groups come from single sign-on");
+    return null;
+  }
   if (!secret) throw new Error("OIDC_ISSUER needs ORBITWRAPPED_SECRET, because single sign-on uses saved keys");
-  return { issuer: url("OIDC_ISSUER").href, clientId: required("OIDC_CLIENT_ID"), clientSecret: required("OIDC_CLIENT_SECRET"), name: process.env.OIDC_NAME?.trim() || "single sign-on" };
+  return { issuer: url("OIDC_ISSUER").href, clientId: required("OIDC_CLIENT_ID"), clientSecret: required("OIDC_CLIENT_SECRET"), name: process.env.OIDC_NAME?.trim() || "single sign-on", adminGroup, groupsClaim: groupsClaim ?? "groups" };
 }
 
 /** One admin's key, which lets people signed in with single sign-on use what they share instead of a key of their own. */

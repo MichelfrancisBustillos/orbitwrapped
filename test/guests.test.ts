@@ -174,6 +174,10 @@ test("never makes someone from another server an admin", async () => {
   assert.equal((await call("PUT", "/api/runs", guest, { joined: true })).status, 404);
   const { body } = await call("GET", "/api/overview", guest);
   assert.deepEqual([body.admin, body.runs, body.server], [false, null, "books.example.com"]);
+  // Nor when that server says they are one of its admins.
+  const claimed = await enterAs("books.example.com", { key: "dee-key" });
+  assert.equal((await call("GET", "/api/overview", claimed)).body.admin, false);
+  assert.equal((await call("GET", "/api/admin/readers", claimed)).status, 403);
 });
 
 test("slows down guessing, for that visitor only", async () => {

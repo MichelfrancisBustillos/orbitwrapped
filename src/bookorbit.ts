@@ -149,8 +149,8 @@ export class BookOrbit {
   }
 }
 
-/** The person a key belongs to. */
-export async function whoIs(api: BookOrbit): Promise<Person> {
-  const me = await api.get("/auth/me", object({ id: integer, name: nullable(text), username: text }));
-  return { id: me.id, name: (me.name?.trim() || me.username).slice(0, 100), username: me.username };
+/** The person a key belongs to. `admin` is only true for an admin's key that was created with administrator access. */
+export async function whoIs(api: BookOrbit): Promise<Person & { admin: boolean }> {
+  const me = await api.get("/auth/me", object({ id: integer, name: nullable(text), username: text, isSuperuser: (value) => value === true }));
+  return { id: me.id, name: (me.name?.trim() || me.username).slice(0, 100), username: me.username, admin: me.isSuperuser };
 }

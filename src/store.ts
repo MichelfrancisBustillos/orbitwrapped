@@ -8,6 +8,8 @@ type RunJob = { in_run: number; person: string; theme: string | null; music: str
 export type Share = { token: string; job_id: string; expires_at: number };
 export type SavedSession = { token_hash: string; server: string; pass: string; user_id: number; user_name: string; username: string; api_key: string; expires_at: number };
 export type Link = { user_id: number; user_name: string; username: string; api_key: string; origin: "self" | "admin"; in_runs: number; subject: string | null; problem: string | null };
+/** Someone who signed in. Holds nothing about what they read. */
+export type KnownPerson = { user_id: number; name: string; username: string; server: string; first_at: number; last_at: number; made_video: number; exported: number };
 export type Choices = { name: string; hiddenBooks: number[]; hiddenScenes: string[]; leftOut: LeftOut };
 
 const SCHEMA = `
@@ -31,9 +33,17 @@ const SCHEMA = `
     user_id INTEGER PRIMARY KEY, user_name TEXT NOT NULL, username TEXT NOT NULL, api_key TEXT NOT NULL,
     origin TEXT NOT NULL, in_runs INTEGER NOT NULL, subject TEXT UNIQUE, problem TEXT
   );
+  CREATE TABLE IF NOT EXISTS people (
+    user_id INTEGER PRIMARY KEY, name TEXT NOT NULL, username TEXT NOT NULL, first_at INTEGER NOT NULL, last_at INTEGER NOT NULL,
+    made_video INTEGER NOT NULL, exported INTEGER NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS choices (user_id INTEGER PRIMARY KEY, choices TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS uploads (user_id INTEGER PRIMARY KEY, name TEXT NOT NULL, created_at INTEGER NOT NULL);
 `;
+
+/** Whether someone's stored videos show that they made or exported one, from before this app kept track of it. */
+const MADE = (user: string) => `EXISTS (SELECT 1 FROM jobs WHERE user_id = ${user} AND status = 'done' AND NOT in_run)`;
+const SHARED = (user: string) => `EXISTS (SELECT 1 FROM shares JOIN jobs ON jobs.id = shares.job_id WHERE user_id = ${user} AND NOT admin_visible)`;
 
 export class Store {
   readonly #db: DatabaseSync;
@@ -56,6 +66,17 @@ export class Store {
   /** The other servers' waiting and running videos, by server. */
   guestJobs = (home: string) => this.#all<{ server: string }>("SELECT server FROM jobs JOIN accounts ON accounts.id = jobs.user_id WHERE status IN ('rendering', 'queued') AND server <> ?", home);
 
+  recordSignIn(userId: number, name: string, username: string) {
+    const now = Date.now();
+    this.#run(`INSERT INTO people SELECT ?1, ?2, ?3, ?4, ?4, ${MADE("?1")}, ${SHARED("?1")} WHERE true ON CONFLICT (user_id) DO UPDATE SET name = ?2, username = ?3, last_at = ?4`, userId, name, username, now);
+  }
+  /** People who stayed signed in since before this app listed people. Their saved session tells when they signed in. */
+  addRememberedPeople = (savedMs: number) =>
+    this.#run(`INSERT OR IGNORE INTO people SELECT user_id, user_name, username, MIN(expires_at) - ?1, MAX(expires_at) - ?1, ${MADE("sessions.user_id")}, ${SHARED("sessions.user_id")} FROM sessions GROUP BY user_id`, savedMs);
+  markExported = (userId: number) => this.#run("UPDATE people SET exported = 1 WHERE user_id = ?", userId);
+  /** Everyone who has signed in, whoever was here last first. */
+  people = () => this.#all<KnownPerson>("SELECT people.*, server FROM people JOIN accounts ON accounts.id = user_id ORDER BY last_at DESC");
+
   addJob(job: Pick<Job, "id" | "user_id" | "year" | "name" | "project">) {
     this.#run("INSERT INTO jobs (id, user_id, year, name, project, created_at) VALUES (?, ?, ?, ?, ?, ?)", job.id, job.user_id, job.year, job.name, job.project, Date.now());
   }
@@ -74,7 +95,11 @@ export class Store {
   jobsBefore = (time: number) => this.#all<Job>("SELECT * FROM jobs WHERE finished_at < ?", time);
   startJob = (id: string) => this.#run("UPDATE jobs SET status = 'rendering', progress = 0, attempts = attempts + 1 WHERE id = ?", id);
   setProgress = (id: string, progress: number) => this.#run("UPDATE jobs SET progress = ? WHERE id = ?", progress, id);
-  finishJob = (id: string, status: "done" | "failed") => this.#run("UPDATE jobs SET status = ?, finished_at = ? WHERE id = ?", status, Date.now(), id);
+  finishJob(id: string, status: "done" | "failed") {
+    this.#run("UPDATE jobs SET status = ?, finished_at = ? WHERE id = ?", status, Date.now(), id);
+    // Videos are deleted after a while, so having made one is remembered apart from them. An admin run is not their doing.
+    if (status === "done") this.#run("UPDATE people SET made_video = 1 WHERE user_id = (SELECT user_id FROM jobs WHERE id = ? AND NOT in_run)", id);
+  }
   requeueJob = (id: string, attempts: number) => this.#run("UPDATE jobs SET status = 'queued', progress = 0, attempts = ? WHERE id = ?", attempts, id);
   deleteJob = (id: string) => this.#run("DELETE FROM jobs WHERE id = ?", id);
 
