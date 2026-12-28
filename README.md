@@ -178,6 +178,8 @@ People trust you with a read-only key when they use this. Tell them who you are.
 
 ## Single sign-on
 
+Single sign-on is optional. Without it, people sign in with their own BookOrbit API key and get the full video, and everything else works too: saved sign-ins, share links, admin runs and a graphics card. Only [Without API keys](#without-api-keys) needs it, because OrbitWrapped has to know for certain who someone is before it shows what they share.
+
 1. In your provider, create a confidential OAuth2/OpenID Connect client with the redirect address `<PUBLIC_URL>/auth/callback`. ID tokens must be signed with RS256 or ES256.
 2. Set `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and `ORBITWRAPPED_SECRET`. For Authentik, the issuer looks like `https://auth.example.com/application/o/orbitwrapped/`.
 
