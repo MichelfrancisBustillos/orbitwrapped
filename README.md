@@ -26,6 +26,7 @@ The books, authors and covers in these pictures are invented.
 - Lets people leave out whole libraries or book types, such as comics and magazines, so they don't count at all.
 - Lets people hide scenes, and hide books so they are never named or shown.
 - Comes with four free tracks. People can also upload their own, up to 25 MB.
+- Shares the video straight from a phone or computer to other apps, through the device's own share sheet.
 - Creates share links that expire, with no account needed to watch.
 - Has an [admin console](#admins) that shows who has signed in and, if you set it up, creates videos for many people at once.
 - Optionally, lets people use it with their own BookOrbit server.
@@ -129,6 +130,15 @@ The card only does the drawing and the video encoding, so CPUs and memory still 
 4. Select **Create video**. You can close the page while it renders.
 
 Videos render one at a time. With 4 CPUs and 4 GB, one took about two minutes on a desktop PC.
+
+### Post it
+
+Select **Share** next to a finished video, wait until it is ready, then select **Choose an app**. The device's own share sheet opens, and you finish the post in the app you pick.
+
+- **Share** only appears over HTTPS, and in browsers that can pass on videos. Firefox can't. Use **Download** there.
+- Which apps are offered is up to the device and the apps.
+- Once a video is posted, OrbitWrapped can't take it back.
+- If you uploaded your own music, the app you post to may mute or block the video because of its copyright. The four included tracks are free to use.
 
 ### Leave things out
 
@@ -250,7 +260,7 @@ Anyone can still add their own key on their page to get everything.
 - **Admins can see who has signed in**: name, username, first and last sign-in, and whether they created and exported a video. That list is kept until you delete the data. It never holds titles, reading data or keys.
 - **Hidden books** are never named or shown, and don't count toward top authors. They still count in totals such as books finished and hours.
 - **Videos, share links, uploaded music and collected reading** are deleted after 30 days, and previews after about a day. The name, hidden books, hidden scenes, and left-out types and libraries someone last chose are kept.
-- **Share links** let anyone who has them watch and download. Pages ask search engines not to list them. The owner can turn a link off at any time.
+- **Share links** let anyone who has them watch and download. Pages ask search engines not to list them. The owner can turn a link off at any time. Apps where someone pastes a link show the name in the video and the year, and may keep showing them after the link ends.
 - **Outside connections** go only to your BookOrbit server and, if you use them, your sign-in provider and the servers people bring. Rendering happens inside the container.
 
 Everything is stored in the `data` volume. `docker compose down` keeps it, and `docker compose down -v` deletes it for good.

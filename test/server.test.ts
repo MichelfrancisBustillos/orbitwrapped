@@ -164,10 +164,19 @@ test("creates, shares and deletes a video", async () => {
   for (const [method, path] of [["GET", "/file"], ["POST", "/share"], ["DELETE", ""]] as const) assert.equal((await call(method, `/api/videos/${id}${path}`, other)).status, 404);
 
   const link = (await call("POST", `/api/videos/${id}/share`, cookie)).body.share.url.replace(APP, "");
-  assert.match((await call("GET", link)).body, /Alex’s 2025 in books/);
+  const page = (await call("GET", link)).body;
+  assert.match(page, /<h1>Alex’s 2025 in books/);
+  // The preview other apps show: the title and a picture, never the video.
+  assert.ok(page.includes(`<meta property="og:title" content="Alex’s 2025 in books">`));
+  assert.ok(page.includes(`<meta property="og:url" content="${APP}${link}">`));
+  assert.doesNotMatch(page, /og:video/);
+  const picture = await call("GET", /og:image" content="([^"]+)"/.exec(page)![1]!.replace(APP, ""));
+  assert.deepEqual([picture.status, picture.headers.get("content-type")], [200, "image/jpeg"]);
   assert.equal((await call("GET", `${link}/video`)).body, "0123456789");
   await call("DELETE", `/api/videos/${id}/share`, cookie);
-  assert.equal((await call("GET", link)).status, 404);
+  const ended = await call("GET", link);
+  assert.equal(ended.status, 404);
+  assert.doesNotMatch(ended.body, /Alex|og:/);
   assert.equal((await call("GET", `${link}/video`)).status, 404);
   const again = (await call("POST", `/api/videos/${id}/share`, cookie)).body.share.url.replace(APP, "");
   assert.notEqual(again, link);

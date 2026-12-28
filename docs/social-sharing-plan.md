@@ -1,6 +1,6 @@
 # Social media sharing: plan
 
-Written December 28, 2026. Based on the platforms' own documentation on that day, unless a line says otherwise. Nothing here is built, and nothing was tested on a phone or against a platform.
+Written December 28, 2026. Based on the platforms' own documentation on that day, unless a line says otherwise. Steps 1 and 2 were built the same day. Nothing was tested on a phone or against a platform yet.
 
 ## Recommendation
 
@@ -27,7 +27,7 @@ If direct posting is ever wanted, start with Mastodon. A server can register its
 | 3 | Try both on real phones and in real apps | Small, but needs an iPhone, an Android phone and accounts. The owner does this | Steps 1 and 2 |
 | 4 | Mastodon posting, only if people ask | Large: sign-in flow, stored tokens, upload, errors, tests | Requests from users |
 
-Steps 1 and 2 are independent. Step 1 touches `web/common.js`, which the main page and the admin page share, so build it after the admin console work is merged.
+Steps 1 and 2 are independent. Both are built.
 
 ## Step 1: the Share button
 
@@ -65,7 +65,7 @@ From [MDN's compatibility data](https://github.com/mdn/browser-compat-data/blob/
 
 ### Size limit
 
-Chromium allows 10 files and 50 MiB. The numbers are in its source, for [desktop](https://github.com/chromium/chromium/blob/main/chrome/browser/webshare/share_service_impl.h) and [Android](https://github.com/chromium/chromium/blob/main/components/browser_ui/webshare/android/java/src/org/chromium/components/browser_ui/webshare/ShareServiceImpl.java), not in its documentation. Our videos are 10 to 32 MB, so they fit. If one is larger, the button should say so and offer Download.
+Chromium allows 10 files and 50 MiB. The numbers are in its source, for [desktop](https://github.com/chromium/chromium/blob/main/chrome/browser/webshare/share_service_impl.h) and [Android](https://github.com/chromium/chromium/blob/main/components/browser_ui/webshare/android/java/src/org/chromium/components/browser_ui/webshare/ShareServiceImpl.java), not in its documentation. Our videos are 10 to 32 MB, so they fit. If a browser refuses a video, the page says so and points to Download.
 
 I found no published limit for Safari. A user in a [Chromium issue](https://issues.chromium.org/issues/408128761) reports sharing nearly 300 MB on an iPhone, but other sites claim far less. Test it.
 
