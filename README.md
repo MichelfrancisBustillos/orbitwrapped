@@ -32,7 +32,11 @@ OrbitWrapped is a small self-hosted web app that sits next to your BookOrbit ser
 
 **Pulp**
 
-![Five scenes of the Pulp theme: Five Pulp scenes: a city under a red moon, a rocket for the number of books, a clock, months as buildings, and the reading type with a pair of eyes](docs/images/pulp.jpg)
+![Five scenes of the Pulp theme: a city under a red moon, a rocket for the number of books, a clock, months as buildings, and the reading type with a pair of eyes](docs/images/pulp.jpg)
+
+**Bookshelf**
+
+![Five scenes of the Bookshelf theme: the year as four fat books, a spine for every finished book, the top books as a pile, the reading type on a gilded cover, and a highlight in an open book](docs/images/bookshelf.jpg)
 
 The books, authors and covers in these pictures are invented.
 
@@ -301,5 +305,6 @@ The bundled music is dedicated to the public domain (CC0). Thank you to its arti
 - [Mocha Frapp](https://opengameart.org/content/mocha-frapp) by Alex McCulloch (Pro Sensory)
 - [Midnight Cruiser](https://opengameart.org/content/midnight-cruiser) by Zane Little Music
 - [Jazzy Battle Theme](https://opengameart.org/content/jazzy-battle-theme) by MintoDog
+- [LaDaDa Guitar](https://opengameart.org/content/ladada-guitar) by Alex McCulloch (Pro Sensory)
 
 BookOrbit and Spotify are names of their respective owners.

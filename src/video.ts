@@ -12,6 +12,7 @@ export const THEMES = [
   { id: "covers", title: "Cover Story", music: "mocha-frapp.m4a" },
   { id: "transit", title: "Transit Map", music: "midnight-cruiser.m4a" },
   { id: "pulp", title: "Pulp", music: "jazzy-battle-theme.m4a" },
+  { id: "bookshelf", title: "Bookshelf", music: "ladada-guitar.m4a" },
 ];
 
 type Scene = { id: string; title: string; seconds: number; show?: (year: Year) => unknown };
