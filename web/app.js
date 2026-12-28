@@ -105,6 +105,10 @@ const settings = () => ({
   leftOutLibraries: checked("#libraries").map(Number),
 });
 
+const chosenTheme = () => info.themes.find((t) => t.id === $("#theme").value);
+/** The track that suits the chosen theme. It changes with the theme until someone picks another one. */
+let suggested = null;
+const suggest = () => (suggested = chosenTheme().music ?? info.defaultTrack);
 function fillMusic(chosen) {
   $("#music").replaceChildren(
     ...info.tracks.map(trackOption),
@@ -112,10 +116,10 @@ function fillMusic(chosen) {
     el("option", { value: "", textContent: "No music" }),
   );
   $("#music").value = chosen;
-  if ($("#music").selectedIndex < 0) $("#music").value = info.defaultTrack;
+  if ($("#music").selectedIndex < 0) $("#music").value = suggest();
 }
 function fillScenes(hidden) {
-  const { scenes } = info.themes.find((t) => t.id === $("#theme").value);
+  const { scenes } = chosenTheme();
   $("#scenes").replaceChildren(...scenes.map((s) => el("label", { className: "check" }, el("input", { type: "checkbox", value: s.id, checked: !hidden.includes(s.id) }), el("span", { textContent: s.title }))));
 }
 const TYPE_NAMES = { ebook: "Ebooks", audiobook: "Audiobooks", comic: "Comics", magazine: "Magazines" };
@@ -177,8 +181,9 @@ async function loadYear() {
   hiddenBooks = new Set(data.hiddenBooks.filter((id) => books.some((b) => b.id === id)));
   $("#name").value = data.name;
   $("#book-search").value = "";
-  fillMusic(saved.music === null ? "" : (saved.music ?? info.defaultTrack));
   $("#theme").value = info.themes.some((t) => t.id === saved.theme) ? saved.theme : info.themes[0].id;
+  fillMusic(saved.music === null ? "" : (saved.music ?? suggest()));
+  suggest();
   fillScenes(data.hiddenScenes);
   fillLeftOut(data);
   fillBooks();
@@ -222,7 +227,12 @@ $("#settings").addEventListener("input", (event) => {
   timer = setTimeout(buildPreview, 900);
 });
 $("#year").addEventListener("change", loadYear);
-$("#theme").addEventListener("change", () => fillScenes(settings().hiddenScenes));
+$("#theme").addEventListener("change", () => {
+  fillScenes(settings().hiddenScenes);
+  const follows = $("#music").value === suggested;
+  suggest();
+  if (follows) $("#music").value = suggested;
+});
 $("#left-out").addEventListener("change", countLeftOut);
 $("#book-search").addEventListener("input", fillBooks);
 $("#refresh").addEventListener("click", async () => {
@@ -337,7 +347,7 @@ async function start() {
   $("#year").replaceChildren(...info.years.map((y) => el("option", { value: y, textContent: y })));
   // In January the year people want to look back on is the one that just ended.
   if (new Date().getMonth() === 0 && info.years.length > 1) $("#year").selectedIndex = 1;
-  $("#theme").replaceChildren(...info.themes.map((t) => el("option", { value: t.id, textContent: t.title })));
+  $("#theme").replaceChildren(...info.themes.map((t) => el("option", { value: t.id, textContent: t.name })));
   $("#theme-row").hidden = info.themes.length < 2;
   $("#sign-in").hidden = true;
   $("#studio").hidden = $("#account").hidden = false;

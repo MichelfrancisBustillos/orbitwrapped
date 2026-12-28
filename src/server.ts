@@ -17,7 +17,8 @@ import { InsightsReader, sharedYears, type Insights } from "./insights.ts";
 import { KeyBox } from "./key-box.ts";
 import { Limits, visitor } from "./limits.ts";
 import { Links, refusedKey } from "./links.ts";
-import { checkMusic, MusicError } from "./music.ts";
+import { DEFAULT_TRACK, MusicStore, recommended } from "./music-store.ts";
+import { checkMusic, MAX_MUSIC, MusicError } from "./music.ts";
 import { TYPES, type Reading } from "./reading.ts";
 import { Readings } from "./readings.ts";
 import { Renderer } from "./renderer.ts";
@@ -28,8 +29,8 @@ import { sharePage } from "./share-page.ts";
 import { Sso, type Identity } from "./sso.ts";
 import { Store, type Job } from "./store.ts";
 import { isEmpty, tally, type LeftOut } from "./tally.ts";
-import { DEFAULT_TRACK, TRACKS } from "./tracks.ts";
-import { buildVideo, listScenes, THEMES } from "./video.ts";
+import { ThemeError, ThemeStore } from "./theme-store.ts";
+import { buildVideo } from "./video.ts";
 import type { Year } from "./year.ts";
 
 const COOKIE = "orbitwrapped";
@@ -39,7 +40,6 @@ const STATE_COOKIE = "orbitwrapped_sso";
 const LINK_COOKIE = "orbitwrapped_link";
 const SSO_SECONDS = 600;
 const RUN_YEARS = 10;
-const MAX_UPLOAD = 25 * 1024 * 1024;
 const HOUR_MS = 3600_000;
 const MAX_FAILED_SIGN_INS = 10; // a minute, for each visitor
 const MAX_PASSWORDS = 3; // a minute, for each visitor. BookOrbit takes 5 a minute from this app as a whole.
@@ -63,6 +63,8 @@ const folders = {
 };
 for (const dir of [folders.users, folders.projects, folders.videos, folders.uploads]) mkdirSync(dir, { recursive: true });
 
+const themes = new ThemeStore(config.themesDir, `${config.dataDir}/themes`);
+const music = new MusicStore(config.musicDir, themes);
 const store = new Store(`${config.dataDir}/orbitwrapped.db`);
 const box = config.secret ? new KeyBox(config.secret) : null;
 const sessions = new Sessions(store, { home: config.bookorbitUrl, guests: config.guests }, box);
@@ -75,7 +77,7 @@ const readings = new Readings(folders.users, insights);
 const noGpu = config.gpu ? await gpuProblem() : null;
 if (noGpu) console.error(`GPU is true, but the graphics card can't be used, so videos are created without it: ${noGpu}`);
 const renderer = new Renderer(store, (id) => `${folders.projects}/${id}`, folders.video, `${config.dataDir}/rendering`, config.gpu && !noGpu);
-const runs = links && new Runs(store, links, renderer, folders.projects, `${config.dataDir}/preparing`);
+const runs = links && new Runs(store, links, renderer, themes, music, folders.projects, `${config.dataDir}/preparing`);
 /** People who proved who they are but have no working key saved yet. */
 const linking = new Map<string, { subject: string; name: string; sso: SsoProof; expiresAt: number }>();
 /** Previews built since the app started. */
@@ -87,6 +89,20 @@ const headers = {
   "x-content-type-options": "nosniff",
   "referrer-policy": "no-referrer",
   "x-robots-tag": "noindex, nofollow",
+};
+
+/**
+ * For everything in a preview, because its theme can come from anyone. Its page gets no origin, so it can't act as the person
+ * watching, and it can only load its own files.
+ */
+const previewHeaders = (id: string) => {
+  const own = `${config.publicUrl}/preview/${id}/`;
+  return {
+    "content-security-policy": `sandbox allow-scripts; default-src 'none'; script-src ${own}; style-src ${own} 'unsafe-inline'; img-src ${own} data: blob:; font-src ${own}; frame-ancestors 'self'; base-uri 'none'; form-action 'none'`,
+    // Browsers load fonts for a page without an origin only when any site may.
+    "access-control-allow-origin": "*",
+    "x-dns-prefetch-control": "off",
+  };
 };
 
 type Context = { req: IncomingMessage; res: ServerResponse; url: URL; params: string[] };
@@ -303,8 +319,15 @@ function signOut({ req, res }: Context) {
   sendJson(res, 200, {});
 }
 
-const describeThemes = () => THEMES.map((theme) => ({ ...theme, scenes: listScenes(theme.id).map(({ id, title }) => ({ id, title })) }));
-const describeTracks = () => TRACKS.map(({ file, title, artist }) => ({ file, title, artist }));
+/** What people can choose from. */
+async function catalog() {
+  const tracks = await music.list();
+  return {
+    themes: (await themes.list()).map((theme) => ({ id: theme.id, name: theme.name, music: recommended(theme, tracks), scenes: theme.scenes.map(({ id, title }) => ({ id, title })) })),
+    tracks: tracks.map(({ file, title, artist }) => ({ file, title, artist })),
+    defaultTrack: DEFAULT_TRACK,
+  };
+}
 
 async function readableYears(session: Session): Promise<number[]> {
   if (session.shared) return sharedYears();
@@ -322,9 +345,7 @@ async function overview({ res, session }: SignedIn) {
     // Whether this is only what they share with BookOrbit's admins.
     shared: session.shared !== null,
     savesKeys: box !== null,
-    themes: describeThemes(),
-    tracks: describeTracks(),
-    defaultTrack: DEFAULT_TRACK,
+    ...(await catalog()),
     upload: store.upload(session.user.id)?.name ?? null,
     keepDays: KEEP_DAYS,
     // Someone whose admin rights have to be confirmed gets the link too, because opening it does that.
@@ -393,9 +414,9 @@ async function createPreview(context: SignedIn) {
   const year = checkYear(integer(body.year, "year"));
   const name = typeof body.name === "string" ? body.name.trim() : "";
   if (!name || name.length > 40) throw new HttpError(400, "Enter a name of up to 40 characters.");
-  const theme = THEMES.find((t) => t.id === body.theme);
+  const theme = await themes.find(body.theme);
   if (!theme) throw new HttpError(400, "Choose a theme.");
-  const known = new Set(listScenes(theme.id).map((s) => s.id));
+  const known = new Set(theme.scenes.map((s) => s.id));
   const hiddenScenes = list(body.hiddenScenes, "string").filter((id) => known.has(id));
   if (hiddenScenes.length === known.size) throw new HttpError(400, "Choose at least one scene.");
   const hiddenBooks = list(body.hiddenBooks, "number");
@@ -403,10 +424,8 @@ async function createPreview(context: SignedIn) {
   const libraries = list(body.leftOutLibraries, "number");
   const { user, api } = session;
 
-  let music: string | null = null;
-  if (body.music === "upload" && store.upload(user.id)) music = folders.upload(user.id);
-  else if (TRACKS.some((t) => t.file === body.music)) music = `music/${body.music}`;
-  else if (body.music !== null) throw new HttpError(400, "Choose the music again.");
+  const track = body.music === "upload" && store.upload(user.id) ? folders.upload(user.id) : await music.path(body.music);
+  if (body.music !== null && !track) throw new HttpError(400, "Choose the music again.");
 
   const result = readings.get(session, year);
   if (result.state !== "ready") throw new HttpError(409, "Your reading is still loading. Try again in a moment.");
@@ -433,7 +452,7 @@ async function createPreview(context: SignedIn) {
   const id = randomUUID();
   const dir = `${folders.projects}/${id}`;
   try {
-    const video = await buildVideo(data, covers, dir, { theme: theme.id, hiddenScenes, music });
+    const video = await buildVideo(data, covers, dir, { theme, hiddenScenes, music: track });
     projects.set(id, { userId: user.id, year, name });
     dropOldPreviews(user.id);
     sendJson(res, 201, { id, ...video });
@@ -443,22 +462,24 @@ async function createPreview(context: SignedIn) {
   }
 }
 
-function previewFile({ req, res, session, params }: SignedIn) {
+/** Knowing the address is what gives access, since a page in a sandbox sends no cookies. Only its owner is ever told the id. */
+function previewFile({ req, res, params }: Context) {
   const [id, path] = params as [string, string];
-  if (projects.get(id)?.userId !== session.user.id) throw new HttpError(404, "Not found.");
-  sendFile(req, res, path === "play.html" ? "web/play.html" : inside(`${folders.projects}/${id}`, path));
+  if (!projects.has(id)) throw new HttpError(404, "Not found.");
+  if (path === "play.html") return sendFile(req, res, "web/play.html");
+  sendFile(req, res, inside(`${folders.projects}/${id}`, path), previewHeaders(id));
 }
 
 async function uploadMusic(context: SignedIn) {
   const { req, res, url, session } = context;
   allowGuest(context, "uploads", GUEST_UPLOADS, DAY_MS);
   const tooLarge = () => new HttpError(413, "That file is over 25 MB.");
-  if (Number(req.headers["content-length"]) > MAX_UPLOAD) throw tooLarge();
+  if (Number(req.headers["content-length"]) > MAX_MUSIC) throw tooLarge();
   let size = 0;
   const limit = new Transform({
     transform(chunk: Buffer, _encoding, done) {
       size += chunk.length;
-      done(size > MAX_UPLOAD ? tooLarge() : null, chunk);
+      done(size > MAX_MUSIC ? tooLarge() : null, chunk);
     },
   });
   const temporary = `${folders.uploads}/${randomUUID()}.tmp`;
@@ -570,16 +591,14 @@ function unlink(context: SignedIn) {
   signOut(context);
 }
 
-function adminOverview({ res }: SignedIn) {
+async function adminOverview({ res }: SignedIn) {
   const line = store.activeJobs();
   const thisYear = new Date().getFullYear();
   sendJson(res, 200, {
     // Runs use saved keys, so there are none without a secret to encrypt those.
     runs: links !== null,
     years: Array.from({ length: RUN_YEARS }, (_, i) => thisYear - i),
-    themes: THEMES,
-    tracks: describeTracks(),
-    defaultTrack: DEFAULT_TRACK,
+    ...(await catalog()),
     people: store.linksInRuns().map((l) => ({ id: l.user_id, name: l.user_name, username: l.username, addedByAdmin: l.origin === "admin", problem: l.problem })),
     videos: store.runJobs().map((job) => {
       const { share, ...video } = describe(job, line);
@@ -609,8 +628,8 @@ function removePerson({ res, params }: SignedIn) {
 async function startRun({ req, res }: SignedIn) {
   const body = await readJson(req);
   const year = checkYear(integer(body.year, "year"));
-  if (!THEMES.some((t) => t.id === body.theme)) throw new HttpError(400, "Choose a theme.");
-  if (body.music !== null && !TRACKS.some((t) => t.file === body.music)) throw new HttpError(400, "Choose the music again.");
+  if (!(await themes.find(body.theme))) throw new HttpError(400, "Choose a theme.");
+  if (body.music !== null && !(await music.path(body.music))) throw new HttpError(400, "Choose the music again.");
   const wanted = new Set(list(body.people, "number"));
   const waiting = new Set(store.runJobs().filter((job) => job.year === year && !job.finished_at).map((job) => job.user_id));
   const people = store.linksInRuns().filter((l) => wanted.has(l.user_id) && !waiting.has(l.user_id));
@@ -707,7 +726,7 @@ const routes: [method: string, path: RegExp, handler: (context: Context) => unkn
     ["POST", "/api/years/(\\d{4})/refresh", signedIn(refreshYear)],
     ["PUT", "/api/music", signedIn(uploadMusic)],
     ["POST", "/api/previews", signedIn(createPreview)],
-    ["GET", `/preview/${ID}/(.+)`, signedIn(previewFile)],
+    ["GET", `/preview/${ID}/(.+)`, previewFile],
     ["GET", "/api/videos", signedIn(listVideos)],
     ["POST", "/api/videos", signedIn(createVideo)],
     ["DELETE", `/api/videos/${ID}`, signedIn(deleteVideo)],
@@ -735,7 +754,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 function fail(req: IncomingMessage, res: ServerResponse, error: unknown) {
   if (res.headersSent) return void res.destroy();
   if (error instanceof HttpError) return sendJson(res, error.status, { error: error.message });
-  if (error instanceof MusicError) return sendJson(res, 400, { error: `${error.message}.` });
+  if (error instanceof MusicError || error instanceof ThemeError) return sendJson(res, 400, { error: `${error.message}.` });
   if (error instanceof URIError) return sendJson(res, 400, { error: "Not found." });
   console.error(`${req.method} ${req.url?.replace(/^\/s\/[^/?]+/, "/s/…")}`, error);
   if (error instanceof BookOrbitError && error.status === 404) return sendJson(res, 502, { error: "This BookOrbit server lacks something OrbitWrapped needs. It has to be version 3.13.0 or newer." });
@@ -752,6 +771,8 @@ const tidy = () => {
   limits.tidy();
   cleanUp(store, folders);
 };
+// Opens what was added while the app was off, so its problems are in the log right away.
+await music.list();
 tidy();
 setInterval(tidy, HOUR_MS);
 renderer.start();

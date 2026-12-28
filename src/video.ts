@@ -1,30 +1,15 @@
-import { cpSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { runInNewContext } from "node:vm";
+import { cpSync, mkdirSync, writeFileSync } from "node:fs";
 import { prepareMusic } from "./music.ts";
+import { scenesFor } from "./scenes.ts";
+import type { Theme } from "./theme-store.ts";
 import type { Year } from "./year.ts";
 
-export const THEMES = [{ id: "cosmic", title: "Cosmic" }, { id: "bold", title: "Bold" }, { id: "atlas", title: "Night Sky Atlas" }];
-
-type Scene = { id: string; title: string; seconds: number; show?: (year: Year) => unknown };
-type Options = { theme: string; hiddenScenes: string[]; music: string | null };
-
-/** Every scene of a theme in order. Each scene file states its own length and when it applies, so that lives in one place. */
-export function listScenes(theme: string): (Scene & { file: string })[] {
-  if (!THEMES.some((t) => t.id === theme)) throw new Error(`Unknown theme: ${theme}`);
-  const dir = `themes/${theme}/scenes`;
-  return readdirSync(dir).filter((f) => f.endsWith(".js")).sort().map((file) => {
-    let found: Scene | undefined;
-    runInNewContext(readFileSync(`${dir}/${file}`, "utf8"), { scene: (s: Scene) => (found = s) });
-    if (!found) throw new Error(`${file} does not define a scene`);
-    return { file, ...found };
-  });
-}
+type Options = { theme: Pick<Theme, "dir" | "scenes">; hiddenScenes: string[]; music: string | null };
 
 /** Writes a self-contained folder that both the renderer and the browser preview can play. */
 export async function buildVideo(year: Year, coversDir: string, outDir: string, { theme, hiddenScenes, music }: Options) {
-  const all = listScenes(theme);
-  for (const id of hiddenScenes) if (!all.some((s) => s.id === id)) throw new Error(`Unknown scene: ${id}`);
-  const scenes = all.filter((s) => !hiddenScenes.includes(s.id) && (!s.show || s.show(year)));
+  for (const id of hiddenScenes) if (!theme.scenes.some((s) => s.id === id)) throw new Error(`Unknown scene: ${id}`);
+  const scenes = (await scenesFor(theme.dir, year)).filter((s) => !hiddenScenes.includes(s.id));
   if (scenes.length === 0) throw new Error("Choose at least one scene");
 
   let start = 0;
@@ -36,13 +21,14 @@ export async function buildVideo(year: Year, coversDir: string, outDir: string, 
 
   mkdirSync(`${outDir}/assets`, { recursive: true });
   cpSync("assets", `${outDir}/assets`, { recursive: true });
-  cpSync(`themes/${theme}`, `${outDir}/assets/theme`, { recursive: true });
+  // The chosen track is prepared below, so the theme's own ones stay behind.
+  cpSync(theme.dir, `${outDir}/assets/theme`, { recursive: true, filter: (path) => path !== `${theme.dir}/music` });
   cpSync("themes/shared.js", `${outDir}/assets/shared.js`);
+  cpSync("themes/start.js", `${outDir}/assets/start.js`);
   mkdirSync(`${outDir}/assets/covers`);
   const used = new Set([...year.covers, ...year.topAuthors.flatMap((a) => a.covers), ...[...year.topBooks, year.topRated, year.quote].map((b) => b?.cover)]);
   for (const cover of used) if (cover) cpSync(`${coversDir}/${cover}.jpg`, `${outDir}/assets/covers/${cover}.jpg`);
   writeFileSync(`${outDir}/assets/year.js`, `window.YEAR = ${JSON.stringify(year)};\n`);
-  writeFileSync(`${outDir}/assets/start.js`, "buildVideo();\n");
   if (music) await prepareMusic(music, `${outDir}/assets/music.m4a`, start);
   const audio = music
     ? `<audio id="music" src="assets/music.m4a" data-start="0" data-duration="${start}" data-track-index="2" data-fade-in="0.4" data-fade-out="3"></audio>`

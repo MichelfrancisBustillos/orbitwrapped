@@ -32,6 +32,9 @@ services:
       OIDC_NAME: ${OIDC_NAME:-}
     volumes:
       - data:/data
+      # Added themes and music. Files can also be copied into these folders by hand.
+      - ./themes:/themes
+      - ./music:/music
     # The renderer's browsers need more shared memory than Docker's default.
     shm_size: 1gb
     # Creating a video uses all the CPU it is given. More CPUs finish sooner.

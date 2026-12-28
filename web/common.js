@@ -19,7 +19,7 @@ async function api(method, path, body) {
 }
 
 const day = (time) => new Date(time).toLocaleDateString(undefined, { month: "long", day: "numeric" });
-const trackOption = (t) => el("option", { value: t.file, textContent: `${t.title}, by ${t.artist}` });
+const trackOption = (t) => el("option", { value: t.file, textContent: t.artist ? `${t.title}, by ${t.artist}` : t.title });
 const isActive = (video) => !["done", "failed"].includes(video.status);
 
 /** One video with its progress and buttons. `reload` runs after a change. */
