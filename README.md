@@ -2,7 +2,7 @@
 
 Turn a year of reading in [BookOrbit](https://github.com/bookorbit/bookorbit) into a one-minute video, ready to share.
 
-OrbitWrapped is a small self-hosted web app that sits next to your BookOrbit server. People sign in with a read-only API key, or with single sign-on alone if you set that up, preview their year, pick a theme and music, and get a vertical 1080x1920 MP4.
+OrbitWrapped is a small self-hosted web app that sits next to your BookOrbit server. People sign in with a read-only API key, or without a key if you set that up, preview their year, pick a theme and music, and get a vertical 1080x1920 MP4.
 
 > Unofficial. Not affiliated with, endorsed by or connected to BookOrbit or Spotify.
 
@@ -73,7 +73,7 @@ All settings go in `.env`.
 | `OIDC_NAME` | `single sign-on` | The name on the sign-in button. |
 | `OIDC_ADMIN_GROUP` | none | Makes everyone in this group at your provider an admin here. See [Admins](#admins). |
 | `OIDC_GROUPS_CLAIM` | `groups` | Where the ID token lists someone's groups. |
-| `BOOKORBIT_ADMIN_KEY` | none | Lets people who use single sign-on make a video without a key of their own. See [Without API keys](#without-api-keys). |
+| `BOOKORBIT_ADMIN_KEY` | none | Lets people make a video without a key of their own. See [Without API keys](#without-api-keys). |
 | `COMPOSE_FILE` | `compose.yaml` | `compose.yaml:compose.gpu.yaml` creates videos on a graphics card. See [Use a graphics card](#use-a-graphics-card). |
 
 Create a secret with:
@@ -147,17 +147,18 @@ Admins get an **Admin** link at the top of the page. There are three ways to bec
 
 | | Who | When removing someone takes effect |
 | --- | --- | --- |
-| BookOrbit | BookOrbit admins who sign in with a key that has **Administrator access**. | Within 5 minutes |
+| BookOrbit | BookOrbit admins who sign in with their BookOrbit password, or with a key that has **Administrator access**. | Within 5 minutes |
 | Your sign-in provider | Members of the group in `OIDC_ADMIN_GROUP`, with or without a key of their own. | Within an hour |
 | `ADMINS` | The BookOrbit usernames in that setting. | When you change the setting and run `docker compose up -d` |
 
-- **BookOrbit only says that someone is an admin when their key has Administrator access.** With an ordinary key, a BookOrbit admin is a normal user here. Such a key can do everything an admin can, so give it Read access and a short lifetime, or use one of the other two ways.
-- **You don't need single sign-on.** The console works the same for admins who sign in with a key. Without `ORBITWRAPPED_SECRET`, only [admin runs](#admin-runs) are missing, because they use saved keys.
+- **With a key, BookOrbit only says that someone is an admin when the key has Administrator access.** With an ordinary key, a BookOrbit admin is a normal user here. A key with that access can read everything an admin can, so give it Read access and a short lifetime, or use one of the other ways.
+- **Signing in with a password** is offered when you set up [Without API keys](#without-api-keys).
+- **You don't need single sign-on.** The console works the same for admins who sign in with a key or a password. Without `ORBITWRAPPED_SECRET`, only [admin runs](#admin-runs) are missing, because they use saved keys.
 - **The group has to be in the ID token**, spelled exactly the same, as one name or a list of names. Authentik does this by default. If your provider uses another claim than `groups`, set `OIDC_GROUPS_CLAIM`.
-- **An hour after signing in**, opening the admin page sends people through single sign-on again to check that they are still in the group. Most providers do this without asking for anything. The same goes for people in `ADMINS` who have no key.
+- **An hour after signing in**, opening the admin page sends people through single sign-on again to check that they are still in the group. Most providers do this without asking for anything. The same goes for people in `ADMINS` who use single sign-on without a key.
 - **People from other servers** are never admins.
 
-The admin console lists everyone who has signed in, with a key or with single sign-on: their name, username, first and last sign-in, whether they created a video, and whether they exported it, which means downloaded it or made a share link. It never shows what they read, or their keys.
+The admin console lists everyone who has signed in, whether with a key, a password or single sign-on: their name, username, first and last sign-in, whether they created a video, and whether they exported it, which means downloaded it or made a share link. It never shows what they read, or their keys.
 
 ## Admin runs
 
@@ -198,18 +199,24 @@ People trust you with a read-only key when they use this. Tell them who you are.
 
 ## Single sign-on
 
+Single sign-on is optional. Without it, people sign in with their own BookOrbit API key and get the full video, and everything else works too: saved sign-ins, share links, admin runs and a graphics card. People can also sign in with their BookOrbit password if you set up [Without API keys](#without-api-keys).
+
 1. In your provider, create a confidential OAuth2/OpenID Connect client with the redirect address `<PUBLIC_URL>/auth/callback`. ID tokens must be signed with RS256 or ES256.
 2. Set `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and `ORBITWRAPPED_SECRET`. For Authentik, the issuer looks like `https://auth.example.com/application/o/orbitwrapped/`.
 
 People paste their BookOrbit key once, the first time they sign in. After that, single sign-on is enough. Saved keys are matched by the provider's permanent ID, never by name or email. Signing in with a key keeps working too.
 
-### Without API keys
+## Without API keys
 
-People can also make a video from what they already share with BookOrbit's admins. They sign in with single sign-on and never see a key. You need one BookOrbit admin's key for this:
+People can also make a video from what they already share with BookOrbit's admins. They never see a key. You need one BookOrbit admin's key for this:
 
-1. Set up single sign-on as above. Its accounts need exactly the same usernames as in BookOrbit, including capitals, which is the case when people sign in to BookOrbit with the same provider.
-2. As a BookOrbit admin, open **Settings > You > API keys** and create a key with **Read and write** access, the **View user activity** permission and all libraries. Write access is needed because BookOrbit records every view of someone's insights.
-3. Set the key as `BOOKORBIT_ADMIN_KEY` in `.env`, make sure only you can read that file (`chmod 600 .env`), and run `docker compose up -d`. The key stops working when it expires, so replace it before then.
+1. As a BookOrbit admin, open **Settings > You > API keys** and create a key with **Read and write** access, the **View user activity** permission and all libraries. Write access is needed because BookOrbit records every view of someone's insights.
+2. Set the key as `BOOKORBIT_ADMIN_KEY` in `.env`, make sure only you can read that file (`chmod 600 .env`), and run `docker compose up -d`. The key stops working when it expires, so replace it before then.
+
+People then prove who they are in one of two ways:
+
+- **Their BookOrbit username and password.** This needs nothing else. OrbitWrapped passes the password to your BookOrbit once and closes that session right away. It never saves the password. Each visitor gets three tries a minute, and BookOrbit's own limits and account locks apply too. Use HTTPS for this. It doesn't work for people who only sign in to BookOrbit through a provider, or when password sign-in is turned off in BookOrbit.
+- **[Single sign-on](#single-sign-on)**, if you set it up. Its accounts need exactly the same usernames as in BookOrbit, including capitals, which is the case when people sign in to BookOrbit with the same provider. The password is then offered as a second choice.
 
 Each person then turns on **Insight sharing** once, in BookOrbit:
 
@@ -233,11 +240,12 @@ BookOrbit only gives shared insights for the last so many days, which is why ear
 
 Anyone can still add their own key on their page to get everything.
 
-**Usernames decide who sees what here.** If your provider lets people change their own username, turn that off. Otherwise someone could take the name of a BookOrbit account that nobody at the provider has, and see what that account shares. If that name is in `ADMINS`, they would become an admin here too. `OIDC_ADMIN_GROUP` doesn't depend on usernames.
+**With single sign-on, usernames decide who sees what here.** If your provider lets people change their own username, turn that off. Otherwise someone could take the name of a BookOrbit account that nobody at the provider has, and see what that account shares. If that name is in `ADMINS`, they would become an admin here too. `OIDC_ADMIN_GROUP` doesn't depend on usernames.
 
 ## Privacy
 
 - **API keys** stay in memory unless someone chooses to save theirs or an admin adds one. Saved keys are encrypted with your secret. Whoever runs the server holds that secret, so people have to trust them with a read-only key.
+- **BookOrbit passwords**, if someone signs in with one, are passed to your BookOrbit once and never saved or logged.
 - **The admin key**, if you set one, is only used to look up the person signing in, read what they share, and fetch the authors and covers of those books.
 - **Admins can see who has signed in**: name, username, first and last sign-in, and whether they created and exported a video. That list is kept until you delete the data. It never holds titles, reading data or keys.
 - **Hidden books** are never named or shown, and don't count toward top authors. They still count in totals such as books finished and hours.
@@ -256,7 +264,8 @@ Everything is stored in the `data` volume. `docker compose down` keeps it, and `
 | "This BookOrbit server lacks something OrbitWrapped needs" | Update BookOrbit to 3.13.0 or newer. |
 | "BookOrbit didn't accept that key" | The key may be incomplete, expired or revoked, its owner may have lost the "Create API keys" permission, or API keys may be turned off on the server. |
 | "No BookOrbit server answered there" | The other server must be reachable from the internet over `https://` with a valid certificate. The reason isn't shown to visitors on purpose. |
-| No **Admin** link | A BookOrbit admin needs a key with Administrator access. A name in `ADMINS` must match the BookOrbit username exactly, including capitals. For `OIDC_ADMIN_GROUP`, the log says if the ID token has no groups. |
+| No **Admin** link | A BookOrbit admin needs a key with Administrator access, or has to sign in with their BookOrbit password. A name in `ADMINS` must match the BookOrbit username exactly, including capitals. For `OIDC_ADMIN_GROUP`, the log says if the ID token has no groups. |
+| "BookOrbit didn't accept that username and password" | Try the same ones in BookOrbit. People who only sign in there through a provider have no password. |
 | "Single sign-on didn't work" | The reason is in the log: `docker compose logs orbitwrapped` |
 | "To make your video, share your reading insights first" | Turn on Insight sharing in BookOrbit. See [Without API keys](#without-api-keys). |
 | "BookOrbit has no account with your username" | The username at your sign-in provider and in BookOrbit must be the same, including capitals. New people have to open BookOrbit once first. |

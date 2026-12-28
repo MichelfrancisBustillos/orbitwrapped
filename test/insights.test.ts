@@ -9,7 +9,7 @@ const DAY_MS = 86_400_000;
 const fake = await fakeBookOrbit(13994);
 after(() => fake.close());
 const reader = new InsightsReader(new BookOrbit("http://localhost:13994", "admin-key", false));
-const bo = { id: 2, name: "Bo", username: "bo" };
+const bo = { id: 2, name: "Bo", username: "bo", admin: false };
 const at = (day: string) => {
   const now = Date.parse(`${day}T15:00:00Z`);
   clock.now = () => now;

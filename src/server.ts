@@ -5,7 +5,7 @@ import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { readAddress } from "./address.ts";
 import { Admins } from "./admins.ts";
-import { BookOrbit, BookOrbitError } from "./bookorbit.ts";
+import { BookOrbit, BookOrbitError, whoSignsIn } from "./bookorbit.ts";
 import { cleanUp } from "./cleanup.ts";
 import { composeInsights } from "./compose-insights.ts";
 import { composeYear } from "./compose-year.ts";
@@ -42,6 +42,7 @@ const RUN_YEARS = 10;
 const MAX_UPLOAD = 25 * 1024 * 1024;
 const HOUR_MS = 3600_000;
 const MAX_FAILED_SIGN_INS = 10; // a minute, for each visitor
+const MAX_PASSWORDS = 3; // a minute, for each visitor. BookOrbit takes 5 a minute from this app as a whole.
 const PREVIEWS_KEPT = 3; // for each person
 // People from other servers share this machine with its owner, so what they can use up is limited.
 const GUEST_SIGN_INS = 20; // an hour, for each visitor
@@ -65,11 +66,11 @@ for (const dir of [folders.users, folders.projects, folders.videos, folders.uplo
 const store = new Store(`${config.dataDir}/orbitwrapped.db`);
 const box = config.secret ? new KeyBox(config.secret) : null;
 const sessions = new Sessions(store, { home: config.bookorbitUrl, guests: config.guests }, box);
-const admins = new Admins(config.admins);
 const limits = new Limits();
 const links = box && new Links(store, config.bookorbitUrl, box);
 const sso = config.sso && new Sso(config.sso, config.publicUrl);
 const insights = config.adminKey ? new InsightsReader(new BookOrbit(config.bookorbitUrl, config.adminKey, false)) : null;
+const admins = new Admins(config.admins, insights);
 const readings = new Readings(folders.users, insights);
 const noGpu = config.gpu ? await gpuProblem() : null;
 if (noGpu) console.error(`GPU is true, but the graphics card can't be used, so videos are created without it: ${noGpu}`);
@@ -131,7 +132,7 @@ function options({ req, res }: Context) {
   sendJson(res, 200, {
     canRemember: box !== null,
     sso: sso?.name ?? null,
-    // Whether single sign-on is enough, without a key.
+    // Whether people can use what they share, without a key. They sign in with single sign-on or their BookOrbit password.
     keyless: insights !== null,
     linking: findLinking(req)?.name ?? null,
     // Null when only this app's own server can be used.
@@ -254,20 +255,44 @@ async function signIn({ req, res }: Context) {
   sendJson(res, 200, {});
 }
 
+/** Signs someone in with their BookOrbit username and password, for what they share. The password is passed on once and never kept. */
+async function signInWithPassword({ req, res }: Context) {
+  if (!insights) throw new HttpError(404, "Not found.");
+  const { username, password } = await readJson(req);
+  if (typeof username !== "string" || typeof password !== "string" || !username.trim() || !password || username.length > 100 || password.length > 1024) throw new HttpError(400, "Enter your BookOrbit username and password.");
+  if (!limits.take(`password ${visitor(req)}`, MAX_PASSWORDS, 60_000)) throw new HttpError(429, "Too many tries. Wait a minute and try again.");
+  const { mustChangePassword, ...person } = await whoSignsIn(config.bookorbitUrl, username.trim(), password).catch((error) => {
+    if (!(error instanceof BookOrbitError)) throw error;
+    if (error.code === "account_locked") throw new HttpError(400, "BookOrbit locked this account for a while after too many wrong passwords. Try again later.");
+    if (error.code === "password_auth_disabled") throw new HttpError(400, "This BookOrbit server doesn't allow signing in with a password.");
+    if (error.status === 401) throw new HttpError(400, "BookOrbit didn't accept that username and password.");
+    if (error.status === 429) throw new HttpError(429, "BookOrbit is getting too many sign-ins. Wait a minute and try again.");
+    throw error;
+  });
+  if (mustChangePassword) throw new HttpError(400, "Open BookOrbit and choose your own password first.");
+  const { user, token } = sessions.signInShared(person, null, insights.api, null);
+  store.recordSignIn(user.id, user.name, user.username);
+  setCookie(res, COOKIE, token, null);
+  sendJson(res, 200, {});
+}
+
 /** Lets someone who signed in without a key add their own, for everything that isn't shared. */
 async function addOwnKey({ req, res, session }: SignedIn) {
-  if (!session.shared || !links) throw new HttpError(404, "Not found.");
+  if (!session.shared) throw new HttpError(404, "Not found.");
   const who = visitor(req);
   checkFailures(who);
   const key = readKey((await readJson(req)).key);
-  const { user, token } = await openSession(who, config.bookorbitUrl, key, false, session.sso);
+  const { subject } = session.shared;
+  // Without single sign-on there is nothing to link the key to, so it is saved for this device instead.
+  const { user, token, maxAge } = await openSession(who, config.bookorbitUrl, key, subject === null, session.sso);
   if (user.id !== session.user.id) {
     sessions.signOut(token);
     throw new HttpError(400, "That key belongs to someone else's BookOrbit account.");
   }
-  links.linkSubject(user, key, session.shared.subject);
+  if (subject === null) links?.renew(user, key);
+  else links!.linkSubject(user, key, subject);
   sessions.signOut(cookie(req, COOKIE)!);
-  setCookie(res, COOKIE, token, null);
+  setCookie(res, COOKIE, token, maxAge);
   sendJson(res, 200, {});
 }
 
@@ -296,6 +321,7 @@ async function overview({ res, session }: SignedIn) {
     years: await readableYears(session),
     // Whether this is only what they share with BookOrbit's admins.
     shared: session.shared !== null,
+    savesKeys: box !== null,
     themes: describeThemes(),
     tracks: describeTracks(),
     defaultTrack: DEFAULT_TRACK,
@@ -673,6 +699,7 @@ const routes: [method: string, path: RegExp, handler: (context: Context) => unkn
     ["DELETE", "/api/admin/people/(\\d+)", runsOnly(removePerson)],
     ["POST", "/api/admin/runs", runsOnly(startRun)],
     ["POST", "/api/session", signIn],
+    ["POST", "/api/session/password", signInWithPassword],
     ["DELETE", "/api/session", signOut],
     ["PUT", "/api/session/key", signedIn(addOwnKey)],
     ["GET", "/api/overview", signedIn(overview)],

@@ -6,11 +6,12 @@ import { tmpdir } from "node:os";
 import { after, before, mock, test } from "node:test";
 import { Admins } from "../src/admins.ts";
 import { BookOrbit } from "../src/bookorbit.ts";
+import { InsightsReader } from "../src/insights.ts";
 import type { Session } from "../src/sessions.ts";
 import { fakeBookOrbit, KEYS, revoked, YEAR } from "./fake-bookorbit.ts";
 import { fakeOidc, next } from "./fake-oidc.ts";
 
-const APP = "http://localhost:18082";
+const APP = "http://localhost:18083";
 const HOME = "http://localhost:13895";
 const dir = mkdtempSync(`${tmpdir()}/ow-admin-`);
 let app: ChildProcess;
@@ -19,7 +20,7 @@ const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 async function startApp(more: Record<string, string> = {}) {
   app = spawn("node", ["src/server.ts"], {
-    env: { ...process.env, PATH: `${dir}/bin:${process.env.PATH}`, PORT: "18082", PUBLIC_URL: APP, BOOKORBIT_URL: HOME, DATA_DIR: `${dir}/data`, ORBITWRAPPED_SECRET: "a-test-secret-that-is-long-enough-123", ADMINS: "alex", OIDC_ISSUER: "http://localhost:13894/app/", OIDC_CLIENT_ID: "orbitwrapped", OIDC_CLIENT_SECRET: "test-client-secret", OIDC_ADMIN_GROUP: "wrapped admins", OIDC_GROUPS_CLAIM: "", BOOKORBIT_ADMIN_KEY: "admin-key", ...more },
+    env: { ...process.env, PATH: `${dir}/bin:${process.env.PATH}`, PORT: "18083", PUBLIC_URL: APP, BOOKORBIT_URL: HOME, DATA_DIR: `${dir}/data`, ORBITWRAPPED_SECRET: "a-test-secret-that-is-long-enough-123", ADMINS: "alex", OIDC_ISSUER: "http://localhost:13894/app/", OIDC_CLIENT_ID: "orbitwrapped", OIDC_CLIENT_SECRET: "test-client-secret", OIDC_ADMIN_GROUP: "wrapped admins", OIDC_GROUPS_CLAIM: "", BOOKORBIT_ADMIN_KEY: "admin-key", ...more },
   });
   for (const stream of [app.stdout!, app.stderr!]) stream.setEncoding("utf8").on("data", (text: string) => (output += text));
   for (let i = 0; i < 100 && app.exitCode === null; i++) {
@@ -76,6 +77,7 @@ async function sso(claims: Record<string, unknown>, subject: string, start = "/a
   const page = await visit(await visit(await visit(`${APP}${start}`)));
   return { page, cookie: Object.entries(jar).map((c) => c.join("=")).join("; ") };
 }
+const NO_SSO = { OIDC_ISSUER: "", OIDC_CLIENT_ID: "", OIDC_CLIENT_SECRET: "", OIDC_ADMIN_GROUP: "", BOOKORBIT_ADMIN_KEY: "" };
 const isAdmin = async (cookie: string) => {
   const [{ body }, { status }] = [await call("GET", "/api/overview", cookie), await call("GET", "/api/admin", cookie)];
   assert.equal(status, body.admin ? 200 : 403);
@@ -126,7 +128,7 @@ test("returns to the admin page after confirming, and nowhere else", async () =>
 
 test("checks again whether someone is still an admin", async () => {
   mock.timers.enable({ apis: ["Date"], now: Date.now() });
-  const admins = new Admins(["alex"]);
+  const admins = new Admins(["alex"], new InsightsReader(new BookOrbit(HOME, "admin-key", false)));
   const user = { id: 1, name: "Someone", username: "someone" };
   const withKey = (key: string, more: Partial<Session> = {}) => ({ user, api: new BookOrbit(HOME, key, false), apiKey: key, server: HOME, guest: false, sso: null, shared: null, ...more }) as Session;
   try {
@@ -145,9 +147,25 @@ test("checks again whether someone is still an admin", async () => {
     await assert.rejects(admins.standing(dee), { status: 401 });
     revoked.clear();
 
+    // A password isn't kept, so the site's own key looks these people up again.
+    const withPassword = (id: number, username: string, admin: boolean) => withKey("admin-key", { apiKey: null, user: { id, name: username, username }, shared: { person: { id, name: username, username, admin }, subject: null } } as Partial<Session>);
+    const [deeToo, alexToo, boToo, taken] = [withPassword(4, "dee", true), withPassword(1, "alex", false), withPassword(2, "bo", false), withPassword(5, "dee", true)];
+    const all = async () => [await admins.standing(deeToo), await admins.standing(alexToo), await admins.standing(boToo), await admins.standing(taken)];
+    assert.deepEqual(await all(), ["admin", "admin", "no", "no"]);
+    KEYS["dee-key"]!.isSuperuser = false;
+    assert.equal((await all())[0], "admin");
+    mock.timers.tick(5 * 60_000);
+    assert.deepEqual(await all(), ["no", "admin", "no", "no"]);
+    KEYS["dee-key"]!.isSuperuser = true;
+    revoked.add("admin-key");
+    mock.timers.tick(5 * 60_000);
+    await assert.rejects(admins.standing(alexToo), { status: 401 });
+    assert.equal(await admins.standing(boToo), "no");
+    revoked.clear();
+
     // Single sign-on can't be asked again, so what it said runs out.
     const member = withKey("bo-key", { sso: { inAdminGroup: true, at: Date.now() } });
-    const shared = { apiKey: null, shared: { person: { id: 1, name: "Alex", username: "alex" }, subject: "s" }, sso: { inAdminGroup: false, at: Date.now() } } as Partial<Session>;
+    const shared = { apiKey: null, shared: { person: { id: 1, name: "Alex", username: "alex", admin: false }, subject: "s" }, sso: { inAdminGroup: false, at: Date.now() } } as Partial<Session>;
     const named = withKey("admin-key", { ...shared, user: { ...user, username: "alex" } });
     const nobody = withKey("admin-key", shared);
     const standings = async () => [await admins.standing(member), await admins.standing(named), await admins.standing(nobody)];
@@ -159,6 +177,28 @@ test("checks again whether someone is still an admin", async () => {
   } finally {
     mock.timers.reset();
   }
+});
+
+test("gives people who sign in with a password the same rights, and lists them", async () => {
+  await stopApp();
+  // No single sign-on and no secret, so a password and the site's key are all there is.
+  await startApp({ ...NO_SSO, ORBITWRAPPED_SECRET: "", BOOKORBIT_ADMIN_KEY: "admin-key" });
+  const withPassword = async (username: string) => {
+    const reply = await call("POST", "/api/session/password", "", { username, password: `${username}-password` });
+    assert.equal(reply.status, 200, reply.body.error);
+    return reply.headers.get("set-cookie")!.split(";")[0]!;
+  };
+  const [dee, alex, bo] = [await withPassword("dee"), await withPassword("alex"), await withPassword("bo")];
+  assert.deepEqual([await isAdmin(dee), await isAdmin(alex), await isAdmin(bo)], [true, true, false]);
+  for (const [method, path] of ROUTES) assert.equal((await call(method, path, bo, method === "GET" ? undefined : {})).status, 403, `${method} ${path}`);
+  const listed = (await call("GET", "/api/admin/readers", dee)).body.map((r: any) => r.username);
+  for (const name of ["dee", "alex", "bo"]) assert.ok(listed.includes(name), name);
+  // Another key than their own never counts as them signing in.
+  const before = (await call("GET", "/api/admin/readers", dee)).body.find((r: any) => r.username === "cy")?.lastSignIn;
+  assert.equal((await call("PUT", "/api/session/key", bo, { key: "cy-key" })).status, 400);
+  assert.equal((await call("GET", "/api/admin/readers", dee)).body.find((r: any) => r.username === "cy")?.lastSignIn, before);
+  await stopApp();
+  await startApp();
 });
 
 /** Every admin route there is, read from the server so that a new one can't be forgotten. */
@@ -208,7 +248,6 @@ test("lists who signed in, and whether they created and exported a video", async
   assert.deepEqual([(await reader("cy")).madeVideo, (await reader("cy")).exported], [false, true]);
 });
 
-const NO_SSO = { OIDC_ISSUER: "", OIDC_CLIENT_ID: "", OIDC_CLIENT_SECRET: "", OIDC_ADMIN_GROUP: "", BOOKORBIT_ADMIN_KEY: "" };
 test("works in full without single sign-on", async () => {
   await stopApp();
   await startApp({ ...NO_SSO, ADMINS: "" });

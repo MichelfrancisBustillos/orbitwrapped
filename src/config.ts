@@ -32,10 +32,9 @@ function ssoSettings(): SsoSettings | null {
   return { issuer: url("OIDC_ISSUER").href, clientId: required("OIDC_CLIENT_ID"), clientSecret: required("OIDC_CLIENT_SECRET"), name: process.env.OIDC_NAME?.trim() || "single sign-on", adminGroup, groupsClaim: groupsClaim ?? "groups" };
 }
 
-/** One admin's key, which lets people signed in with single sign-on use what they share instead of a key of their own. */
+/** One admin's key, which lets people use what they share instead of a key of their own. They prove who they are with single sign-on or their BookOrbit password. */
 const adminKey = process.env.BOOKORBIT_ADMIN_KEY?.trim() || null;
 if (adminKey && !/^[\x21-\x7e]+$/.test(adminKey)) throw new Error("BOOKORBIT_ADMIN_KEY isn't a BookOrbit API key");
-if (adminKey && !process.env.OIDC_ISSUER?.trim()) throw new Error("BOOKORBIT_ADMIN_KEY needs OIDC_ISSUER, because single sign-on is what proves who someone is");
 
 const gpu = process.env.GPU?.trim() || "false";
 if (!["true", "false"].includes(gpu)) throw new Error("GPU must be true or false");

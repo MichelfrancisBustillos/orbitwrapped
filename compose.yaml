@@ -26,7 +26,7 @@ services:
       # Optional, needs single sign-on. Members of this group at your provider are admins here. The claim is where the ID token lists groups.
       OIDC_ADMIN_GROUP: ${OIDC_ADMIN_GROUP:-}
       OIDC_GROUPS_CLAIM: ${OIDC_GROUPS_CLAIM:-}
-      # Optional, needs single sign-on. One admin's BookOrbit key, so people don't need a key of their own. Read "Without API keys" in the README first.
+      # Optional. One admin's BookOrbit key, so people don't need a key of their own. Read "Without API keys" in the README first.
       BOOKORBIT_ADMIN_KEY: ${BOOKORBIT_ADMIN_KEY:-}
       # Shown on the sign-in button.
       OIDC_NAME: ${OIDC_NAME:-}

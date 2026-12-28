@@ -11,11 +11,11 @@ const SAVED_MS = 90 * DAY_MS;
 export type User = { id: number; name: string; username: string };
 /** What single sign-on said about someone, and when. */
 export type SsoProof = { inAdminGroup: boolean; at: number };
-/** `guest` is someone from another server than the one this app was set up for. `sso` is null for people who signed in with a key alone. */
+/** `guest` is someone from another server than the one this app was set up for. `sso` is null for people who signed in with a key or a password. */
 export type Session = { user: User; api: BookOrbit; server: string; guest: boolean; sso: SsoProof | null } & (
   | { apiKey: string; shared: null }
-  /** Someone without a key. `api` then belongs to an admin, so it must only be used for what this person shares. */
-  | { apiKey: null; shared: { person: Person; subject: string } }
+  /** Someone without a key. `api` then belongs to an admin, so it must only be used for what this person shares. The subject is theirs at the single sign-on provider, if they used it. */
+  | { apiKey: null; shared: { person: Person; subject: string | null } }
 );
 /** The server this app was set up for, and the code guests need, or null when guests aren't allowed. */
 export type Access = { home: string; guests: { code: string | null } | null };
@@ -53,7 +53,7 @@ export class Sessions {
   }
 
   /** Signs in someone who proved who they are, without a key of their own. Lasts until they leave or the app restarts. */
-  signInShared(person: Person, subject: string, api: BookOrbit, sso: SsoProof): { user: User; token: string } {
+  signInShared(person: Person, subject: string | null, api: BookOrbit, sso: SsoProof | null): { user: User; token: string } {
     const server = this.#access.home;
     const user = { id: this.#store.account(server, person.id), name: person.name, username: person.username };
     return { user, token: this.#open({ user, api, apiKey: null, server, guest: false, sso, shared: { person, subject } }) };

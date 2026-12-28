@@ -1,4 +1,4 @@
-import { BookOrbitError, type BookOrbit, type Person } from "./bookorbit.ts";
+import { BookOrbitError, personShape, toPerson, type BookOrbit, type Person } from "./bookorbit.ts";
 import { HttpError } from "./http.ts";
 import { AUDIO_FORMATS } from "./reading.ts";
 import { integer, listOf, nullable, number, object, text, type Of } from "./shape.ts";
@@ -12,7 +12,7 @@ const UNSHARED = 'To make your video, share your reading insights first. In Book
 
 const ranked = listOf(object({ name: text, readingSeconds: number }), 100);
 const booksShape = listOf(object({ bookId: integer, title: nullable(text), readingSeconds: number, status: nullable(text) }), 100);
-const peopleShape = object({ items: listOf(object({ id: integer, name: nullable(text), username: text, active: (value) => value === true }), 100) });
+const peopleShape = object({ items: listOf(object({ ...personShape, active: (value) => value === true }), 100) });
 const viewShape = object({ viewSessionId: text, sharingLevel: text });
 const summaryShape = object({ booksCompleted: number, formatDistribution: ranked, trend: listOf(object({ day: text, readingSeconds: number }), 4000) });
 const detailShape = object({ topBooks: booksShape, recentBooks: booksShape, topAuthors: ranked, topGenres: ranked, topNarrators: ranked });
@@ -69,7 +69,7 @@ export class InsightsReader {
   async find(username: string): Promise<Person | null> {
     const { items } = await this.api.get(`/account-activity?pageSize=100&search=${encodeURIComponent(username.slice(0, 100))}`, peopleShape);
     const found = items.find((person) => person.active && person.username === username);
-    return found ? { id: found.id, username: found.username, name: (found.name?.trim() || found.username).slice(0, 100) } : null;
+    return found ? toPerson(found) : null;
   }
 
   /** Logs what is wrong with the admin key when the app starts, instead of when the first person signs in. */
