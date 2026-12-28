@@ -28,7 +28,7 @@ The books, authors and covers in these pictures are invented.
 - Comes with four free tracks. People can also upload their own, up to 25 MB.
 - Takes more [themes and music](#add-themes-and-music). A theme is a single zip that you can share.
 - Creates share links that expire, with no account needed to watch.
-- Has an [admin console](#admins) that shows who has signed in and, if you set it up, creates videos for many people at once.
+- Has an [admin console](#admins) for adding themes and music, seeing who has signed in and, if you set it up, creating videos for many people at once.
 - Optionally, lets people use it with their own BookOrbit server.
 - Optionally, signs people in with any OpenID Connect provider, such as Authentik, with or without a key of their own.
 - Optionally, creates videos on an NVIDIA graphics card.
@@ -159,11 +159,19 @@ Admins get an **Admin** link at the top of the page. There are three ways to bec
 - **An hour after signing in**, opening the admin page sends people through single sign-on again to check that they are still in the group. Most providers do this without asking for anything. The same goes for people in `ADMINS` who use single sign-on without a key.
 - **People from other servers** are never admins.
 
-The admin console lists everyone who has signed in, whether with a key, a password or single sign-on: their name, username, first and last sign-in, whether they created a video, and whether they exported it, which means downloaded it or made a share link. It never shows what they read, or their keys.
+In the admin console, admins can:
+
+- **Add and remove themes and music** that everyone on your site can use. They end up in the [folders described below](#add-themes-and-music). Only what was added can be removed, and finished videos stay.
+- **Download any theme as a zip**, to share it or to start one of their own.
+- **See who uses the site.**
+
+Everyone who becomes an admin can add themes, and themes contain code. Read [Only add themes you trust](#only-add-themes-you-trust) first.
+
+The list of people shows everyone who has signed in, whether with a key, a password or single sign-on: their name, username, first and last sign-in, whether they created a video, and whether they exported it, which means downloaded it or made a share link. It never shows what they read, or their keys.
 
 ## Add themes and music
 
-Two folders next to `compose.yaml` hold what you add:
+The easiest way is the [admin console](#admins). You can also use the two folders next to `compose.yaml`, which hold everything that was added either way:
 
 | Folder | What goes in |
 | --- | --- |
@@ -172,9 +180,9 @@ Two folders next to `compose.yaml` hold what you add:
 
 Copy a file in and reload the page. No restart is needed. Everyone who uses your site can then choose it. Delete the file to take it away again. The themes and music that come with OrbitWrapped always stay, and nothing you add can replace them.
 
-If a theme or track doesn't show up, `docker compose logs orbitwrapped` says why.
+If a theme or track doesn't show up, the admin console and `docker compose logs orbitwrapped` say why.
 
-The app itself runs as user 1000. On Linux, if your own user has another number, let the app write to the folders with `sudo chown 1000 themes music`. Only reading is needed for files you copy in yourself.
+The app itself runs as user 1000. On Linux, if your own user has another number, let the app write to the folders with `sudo chown 1000 themes music`. The admin console needs that to add and remove files. Only reading is needed for files you copy in yourself.
 
 Tracks go by their file name. To show a title and an artist, add a `tracks.json` to the folder:
 
@@ -230,7 +238,7 @@ The quickest start is a copy of a theme that works. In a copy of this repository
    | `fonts/`, `images/` | Optional. WOFF2 fonts, and JPEG, PNG, WebP or SVG pictures. |
    | `music/` | Optional. Tracks that come with the theme, and a `tracks.json` as above. |
 
-4. Zip it, copy the zip into your `themes` folder, and look at the preview:
+4. Zip it, add the zip in the admin console or copy it into your `themes` folder, and look at the preview:
 
    ```sh
    cd neon && zip -r ../neon.zip .
@@ -248,7 +256,7 @@ Keep in mind:
 
 ### Share a theme
 
-Give people the zip. They copy it into their own `themes` folder. Before you share:
+Give people the zip. They add it in their admin console or copy it into their own `themes` folder. Before you share:
 
 - Use only fonts, pictures and music that you may pass on, and add their licences as text files.
 - Say in `license` what others may do with your theme. GSAP has its own [terms](#licence-and-credits), but it isn't part of the zip.
@@ -364,7 +372,8 @@ Everything is stored in the `data` volume, except added themes and music, which 
 | "To make your video, share your reading insights first" | Turn on Insight sharing in BookOrbit. See [Without API keys](#without-api-keys). |
 | "BookOrbit has no account with your username" | The username at your sign-in provider and in BookOrbit must be the same, including capitals. New people have to open BookOrbit once first. |
 | "This site's own BookOrbit key doesn't work" | `BOOKORBIT_ADMIN_KEY` may have expired, or lack write access or the "View user activity" permission. The log says more. |
-| An added theme or track isn't listed | The log says why: `docker compose logs orbitwrapped` |
+| An added theme or track isn't listed | The admin console says why, and so does the log: `docker compose logs orbitwrapped` |
+| "OrbitWrapped can't change its themes folder" or "music folder" | Run `sudo chown 1000 themes music` next to `compose.yaml`. |
 | Videos fail or are slow | Raise `MEMORY` and `CPUS` together, about 1 GB for each CPU. |
 
 ## Development

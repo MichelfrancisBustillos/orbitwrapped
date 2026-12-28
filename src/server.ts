@@ -12,7 +12,7 @@ import { composeYear } from "./compose-year.ts";
 import { config, DAY_MS, KEEP_DAYS } from "./config.ts";
 import { coverFolder } from "./covers.ts";
 import { gpuProblem } from "./gpu.ts";
-import { cookie, HttpError, inside, readJson, sendFile, sendJson } from "./http.ts";
+import { cookie, HttpError, inside, readBody, readJson, sendFile, sendJson } from "./http.ts";
 import { InsightsReader, sharedYears, type Insights } from "./insights.ts";
 import { KeyBox } from "./key-box.ts";
 import { Limits, visitor } from "./limits.ts";
@@ -29,7 +29,7 @@ import { sharePage } from "./share-page.ts";
 import { Sso, type Identity } from "./sso.ts";
 import { Store, type Job } from "./store.ts";
 import { isEmpty, tally, type LeftOut } from "./tally.ts";
-import { ThemeError, ThemeStore } from "./theme-store.ts";
+import { MAX_THEME_ZIP, ThemeError, ThemeStore } from "./theme-store.ts";
 import { buildVideo } from "./video.ts";
 import type { Year } from "./year.ts";
 
@@ -611,6 +611,38 @@ async function adminOverview({ res }: SignedIn) {
 function listReaders({ res }: SignedIn) {
   sendJson(res, 200, store.people().map((p) => ({ name: p.name, username: p.username, server: p.server === config.bookorbitUrl ? null : new URL(p.server).host, firstSignIn: p.first_at, lastSignIn: p.last_at, madeVideo: p.made_video === 1, exported: p.exported === 1 })));
 }
+
+/** The themes and music everyone can choose, and added files that can't be used. */
+async function listFiles({ res }: SignedIn) {
+  sendJson(res, 200, {
+    themes: (await themes.list()).map(({ id, name, author, description, license, bundled }) => ({ id, name, author, description, license, bundled })),
+    tracks: (await music.list()).map(({ file, title, artist, license, from }) => ({ file, title, artist, license, from })),
+    problems: [...(await themes.problems()), ...(await music.problems())],
+  });
+}
+async function addTheme({ req, res }: SignedIn) {
+  const { id, name } = await themes.install(await readBody(req, MAX_THEME_ZIP, `A theme can be up to ${MAX_THEME_ZIP / 1024 ** 2} MB.`));
+  sendJson(res, 201, { id, name });
+}
+async function exportTheme({ res, params }: SignedIn) {
+  const zip = await themes.exportZip(params[0]!);
+  res.writeHead(200, { "content-type": "application/zip", "content-length": zip.length, "content-disposition": `attachment; filename="${params[0]}.zip"`, "cache-control": "no-store" }).end(zip);
+}
+async function removeTheme({ res, params }: SignedIn) {
+  await themes.remove(params[0]!);
+  sendJson(res, 200, {});
+}
+async function addTrack({ req, res, url }: SignedIn) {
+  const detail = (name: string) => url.searchParams.get(name) ?? "";
+  const bytes = await readBody(req, MAX_MUSIC, `A track can be up to ${MAX_MUSIC / 1024 ** 2} MB.`);
+  const { file, title } = await music.add(bytes, { file: detail("file"), title: detail("title"), artist: detail("artist"), license: detail("license"), source: detail("source") });
+  sendJson(res, 201, { file, title });
+}
+async function removeTrack({ res, params }: SignedIn) {
+  await music.remove(params[0]!);
+  sendJson(res, 200, {});
+}
+
 async function checkPeople({ res }: SignedIn) {
   await links!.checkAll();
   sendJson(res, 200, {});
@@ -713,6 +745,12 @@ const routes: [method: string, path: RegExp, handler: (context: Context) => unkn
     ["DELETE", "/api/link", signedIn(unlink)],
     ["GET", "/api/admin", adminOnly(adminOverview)],
     ["GET", "/api/admin/readers", adminOnly(listReaders)],
+    ["GET", "/api/admin/files", adminOnly(listFiles)],
+    ["POST", "/api/admin/themes", adminOnly(addTheme)],
+    ["GET", "/api/admin/themes/([\\w-]+)", adminOnly(exportTheme)],
+    ["DELETE", "/api/admin/themes/([\\w-]+)", adminOnly(removeTheme)],
+    ["POST", "/api/admin/music", adminOnly(addTrack)],
+    ["DELETE", "/api/admin/music/(.+)", adminOnly(removeTrack)],
     ["POST", "/api/admin/check", runsOnly(checkPeople)],
     ["POST", "/api/admin/people", runsOnly(addPerson)],
     ["DELETE", "/api/admin/people/(\\d+)", runsOnly(removePerson)],
