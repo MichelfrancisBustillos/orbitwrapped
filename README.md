@@ -22,6 +22,10 @@ OrbitWrapped is a small self-hosted web app that sits next to your BookOrbit ser
 
 ![Five scenes of the Library Card theme: the reader's card stamped with the year, a tally mark for each of 47 finished books, the top author's catalog card, the reading type as a stamp, and the filled-in record of the year.](docs/images/library.jpg)
 
+**Cover Story**
+
+![Five scenes of the Cover Story theme: the year above a fan of covers, a wall of finished books, time spent split on a cover, the top author with their covers, and every reading day uncovering a piece of one.](docs/images/covers.jpg)
+
 The books, authors and covers in these pictures are invented.
 
 ## What it does
@@ -273,7 +277,7 @@ OrbitWrapped's own code is under the [MIT licence](LICENSE). These parts have th
 | Part | Licence |
 | --- | --- |
 | [GSAP](https://gsap.com), which animates the scenes (`assets/gsap.min.js`) | [GSAP Standard "No Charge" licence](https://gsap.com/standard-license). It is not open source. Read it before you build something else on this code. |
-| [Unbounded](https://github.com/googlefonts/unbounded), [Figtree](https://github.com/erikdkennedy/figtree) and [EB Garamond](https://github.com/octaviopardo/EBGaramond12) fonts | [SIL Open Font License 1.1](assets/fonts/OFL.txt) |
+| [Unbounded](https://github.com/googlefonts/unbounded), [Figtree](https://github.com/erikdkennedy/figtree), [EB Garamond](https://github.com/octaviopardo/EBGaramond12) and [Courier Prime](https://github.com/quoteunquoteapps/CourierPrime) fonts | [SIL Open Font License 1.1](assets/fonts/OFL.txt) |
 | [HyperFrames](https://github.com/heygen-com/hyperframes), which renders the video (installed in the image) | Apache 2.0 |
 | [FFmpeg](https://ffmpeg.org) (installed in the image) | GPL build from [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds), made from FFmpeg commit [`1a748fe2cd`](https://github.com/FFmpeg/FFmpeg/commit/1a748fe2cd) |
 | [Chrome Headless Shell](https://github.com/GoogleChromeLabs/chrome-for-testing), which draws the frames (installed in the image) | Chromium's BSD licence and those of its parts |
@@ -286,5 +290,6 @@ The bundled music is dedicated to the public domain (CC0). Thank you to its arti
 - [Space Battle](https://opengameart.org/content/space-battle) by MintoDog
 - [Rhythm Factory](https://opengameart.org/content/rhythm-factory) by Zane Little Music
 - [Chill lofi inspired](https://opengameart.org/content/chill-lofi-inspired) by omfgdude
+- [Mocha Frapp](https://opengameart.org/content/mocha-frapp) by Alex McCulloch (Pro Sensory)
 
 BookOrbit and Spotify are names of their respective owners.
