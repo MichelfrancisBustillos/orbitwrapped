@@ -18,6 +18,10 @@ OrbitWrapped is a small self-hosted web app that sits next to your BookOrbit ser
 
 ![Five scenes of the Night Sky Atlas theme: the year drawn as constellations, a star for each of 47 finished books, the longest-read books, genres as a rose, and every reading day around a ring.](docs/images/atlas.jpg)
 
+**Library Card**
+
+![Five scenes of the Library Card theme: the reader's card stamped with the year, a tally mark for each of 47 finished books, the top author's catalog card, the reading type as a stamp, and the filled-in record of the year.](docs/images/library.jpg)
+
 The books, authors and covers in these pictures are invented.
 
 ## What it does
@@ -281,5 +285,6 @@ The bundled music is dedicated to the public domain (CC0). Thank you to its arti
 - [Exploration Theme](https://opengameart.org/content/exploration-theme) by Cleyton Kauffman
 - [Space Battle](https://opengameart.org/content/space-battle) by MintoDog
 - [Rhythm Factory](https://opengameart.org/content/rhythm-factory) by Zane Little Music
+- [Chill lofi inspired](https://opengameart.org/content/chill-lofi-inspired) by omfgdude
 
 BookOrbit and Spotify are names of their respective owners.

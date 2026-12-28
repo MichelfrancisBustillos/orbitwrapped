@@ -8,6 +8,7 @@ export const THEMES = [
   { id: "cosmic", title: "Cosmic", music: "space-synth-wave.m4a" },
   { id: "bold", title: "Bold", music: "rhythm-factory.m4a" },
   { id: "atlas", title: "Night Sky Atlas", music: "exploration-theme.m4a" },
+  { id: "library", title: "Library Card", music: "chill-lofi-inspired.m4a" },
 ];
 
 type Scene = { id: string; title: string; seconds: number; show?: (year: Year) => unknown };
