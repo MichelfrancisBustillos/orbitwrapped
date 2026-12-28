@@ -19,7 +19,7 @@ const people = () => [...new Map(Object.values(KEYS).map((u) => [u.id, u])).valu
 export const clock = { now: () => Date.now() };
 export const views: number[] = [];
 /** What each person shares with BookOrbit's admins, and keys that were revoked. Tests change both. */
-export const sharing: Record<number, string> = { 1: "private", 2: "detailed", 3: "private" };
+export const sharing: Record<number, string> = { 1: "private", 2: "detailed", 3: "private", 4: "private" };
 export const revoked = new Set<string>();
 /** Sessions opened with a password and not closed yet, and what BookOrbit answers instead of signing someone in. Tests use both. */
 export const openSessions = new Set<string>();
