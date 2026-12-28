@@ -27,7 +27,7 @@ import { sharePage } from "./share-page.ts";
 import { Sso, type Identity } from "./sso.ts";
 import { Store, type Job } from "./store.ts";
 import { isEmpty, tally, type LeftOut } from "./tally.ts";
-import { DEFAULT_TRACK, TRACKS } from "./tracks.ts";
+import { TRACKS } from "./tracks.ts";
 import { buildVideo, listScenes, THEMES } from "./video.ts";
 import type { Year } from "./year.ts";
 
@@ -296,7 +296,6 @@ async function overview({ res, session }: SignedIn) {
     shared: session.shared !== null,
     themes: describeThemes(),
     tracks: describeTracks(),
-    defaultTrack: DEFAULT_TRACK,
     upload: store.upload(session.user.id)?.name ?? null,
     keepDays: KEEP_DAYS,
     admin: isAdmin(session),
@@ -541,7 +540,6 @@ function adminOverview({ res }: SignedIn) {
     years: Array.from({ length: RUN_YEARS }, (_, i) => thisYear - i),
     themes: THEMES,
     tracks: describeTracks(),
-    defaultTrack: DEFAULT_TRACK,
     people: store.linksInRuns().map((l) => ({ id: l.user_id, name: l.user_name, username: l.username, addedByAdmin: l.origin === "admin", problem: l.problem })),
     videos: store.runJobs().map((job) => {
       const { share, ...video } = describe(job, line);

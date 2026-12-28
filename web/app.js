@@ -85,13 +85,14 @@ const settings = () => ({
 });
 
 function fillMusic(chosen) {
+  const recommended = recommendedTrack(info.themes);
   $("#music").replaceChildren(
-    ...info.tracks.map(trackOption),
+    ...info.tracks.map(trackOption(recommended)),
     ...(info.upload ? [el("option", { value: "upload", textContent: `Yours: ${info.upload}` })] : []),
     el("option", { value: "", textContent: "No music" }),
   );
   $("#music").value = chosen;
-  if ($("#music").selectedIndex < 0) $("#music").value = info.defaultTrack;
+  if ($("#music").selectedIndex < 0) $("#music").value = recommended;
 }
 function fillScenes(hidden) {
   const { scenes } = info.themes.find((t) => t.id === $("#theme").value);
@@ -156,8 +157,8 @@ async function loadYear() {
   hiddenBooks = new Set(data.hiddenBooks.filter((id) => books.some((b) => b.id === id)));
   $("#name").value = data.name;
   $("#book-search").value = "";
-  fillMusic(saved.music === null ? "" : (saved.music ?? info.defaultTrack));
   $("#theme").value = info.themes.some((t) => t.id === saved.theme) ? saved.theme : info.themes[0].id;
+  fillMusic(saved.music === null ? "" : (saved.music ?? recommendedTrack(info.themes)));
   fillScenes(data.hiddenScenes);
   fillLeftOut(data);
   fillBooks();
@@ -201,7 +202,11 @@ $("#settings").addEventListener("input", (event) => {
   timer = setTimeout(buildPreview, 900);
 });
 $("#year").addEventListener("change", loadYear);
-$("#theme").addEventListener("change", () => fillScenes(settings().hiddenScenes));
+$("#theme").addEventListener("change", () => {
+  fillScenes(settings().hiddenScenes);
+  // Someone's own music stays, whatever the theme.
+  fillMusic($("#music").value === "upload" ? "upload" : recommendedTrack(info.themes));
+});
 $("#left-out").addEventListener("change", countLeftOut);
 $("#book-search").addEventListener("input", fillBooks);
 $("#refresh").addEventListener("click", async () => {

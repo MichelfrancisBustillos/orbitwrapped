@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { test } from "node:test";
 import { prepareMusic } from "../src/music.ts";
+import { TRACKS } from "../src/tracks.ts";
+import { THEMES } from "../src/video.ts";
 
 const dir = mkdtempSync(`${tmpdir()}/ow-music-`);
 const out = `${dir}/out.m4a`;
@@ -36,4 +38,8 @@ test("does not follow playlists to other files", async () => {
   writeFileSync(`${dir}/list.mp3`, `ffconcat version 1.0\nfile ${real}\n`);
   writeFileSync(`${dir}/hls.mp3`, `#EXTM3U\n#EXT-X-TARGETDURATION:8\n#EXTINF:8,\n${real}\n#EXT-X-ENDLIST\n`);
   for (const name of ["list.mp3", "hls.mp3"]) await assert.rejects(() => prepareMusic(`${dir}/${name}`, out, 20), /must be an MP3/);
+});
+test("every theme recommends a bundled track, and every track is CC0", () => {
+  for (const { id, music } of THEMES) assert.ok(TRACKS.some((t) => t.file === music), `${id} recommends ${music}`);
+  for (const { file, license } of TRACKS) assert.ok(existsSync(`music/${file}`) && license === "CC0-1.0", file);
 });

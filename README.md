@@ -25,7 +25,7 @@ The books, authors and covers in these pictures are invented.
 - Shows books finished, pages, time spent, top books and authors, genres, reading days, a reading type, last year and goal, the highest rated book, a highlight and a summary. Scenes without enough data are left out.
 - Lets people leave out whole libraries or book types, such as comics and magazines, so they don't count at all.
 - Lets people hide scenes, and hide books so they are never named or shown.
-- Comes with four free tracks. People can also upload their own, up to 25 MB.
+- Comes with free music and recommends a track for each theme. People can also upload their own, up to 25 MB.
 - Creates share links that expire, with no account needed to watch.
 - Optionally, lets an admin create videos for many people at once.
 - Optionally, lets people use it with their own BookOrbit server.
@@ -280,5 +280,6 @@ The bundled music is dedicated to the public domain (CC0). Thank you to its arti
 - [Cosmic Navigation](https://opengameart.org/content/cosmic-navigation) by Synth-thetic
 - [Exploration Theme](https://opengameart.org/content/exploration-theme) by Cleyton Kauffman
 - [Space Battle](https://opengameart.org/content/space-battle) by MintoDog
+- [Rhythm Factory](https://opengameart.org/content/rhythm-factory) by Zane Little Music
 
 BookOrbit and Spotify are names of their respective owners.

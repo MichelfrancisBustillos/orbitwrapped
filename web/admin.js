@@ -90,14 +90,20 @@ $("#run-form").addEventListener("submit", async (event) => {
   countChosen();
 });
 
+function fillMusic() {
+  const recommended = recommendedTrack(info.themes);
+  $("#music").replaceChildren(...info.tracks.map(trackOption(recommended)), el("option", { value: "", textContent: "No music" }));
+  $("#music").value = recommended;
+}
+$("#theme").addEventListener("change", fillMusic);
+
 attempt($("#page-error"), async () => {
   await load();
   $("#year").replaceChildren(...info.years.map((y) => el("option", { value: y, textContent: y })));
   // In January the year people want to look back on is the one that just ended.
   if (new Date().getMonth() === 0) $("#year").selectedIndex = 1;
   $("#theme").replaceChildren(...info.themes.map((t) => el("option", { value: t.id, textContent: t.title })));
-  $("#music").replaceChildren(...info.tracks.map(trackOption), el("option", { value: "", textContent: "No music" }));
-  $("#music").value = info.defaultTrack;
+  fillMusic();
   $("#admin-body").hidden = false;
   if (!info.people.length) return;
   // Shows whose key has stopped working before a run is started.

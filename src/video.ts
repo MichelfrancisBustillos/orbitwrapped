@@ -3,7 +3,12 @@ import { runInNewContext } from "node:vm";
 import { prepareMusic } from "./music.ts";
 import type { Year } from "./year.ts";
 
-export const THEMES = [{ id: "cosmic", title: "Cosmic" }, { id: "bold", title: "Bold" }, { id: "atlas", title: "Night Sky Atlas" }];
+/** `music` is the track that suits the theme best. It is what people get until they choose another. */
+export const THEMES = [
+  { id: "cosmic", title: "Cosmic", music: "space-synth-wave.m4a" },
+  { id: "bold", title: "Bold", music: "rhythm-factory.m4a" },
+  { id: "atlas", title: "Night Sky Atlas", music: "exploration-theme.m4a" },
+];
 
 type Scene = { id: string; title: string; seconds: number; show?: (year: Year) => unknown };
 type Options = { theme: string; hiddenScenes: string[]; music: string | null };
