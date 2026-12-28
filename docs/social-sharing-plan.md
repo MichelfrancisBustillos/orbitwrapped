@@ -8,7 +8,7 @@ Written December 28, 2026. Based on the platforms' own documentation on that day
 
 The person taps Share, picks an app that takes videos, and finishes the post there with their own account. OrbitWrapped needs no developer accounts, no secrets and no approval, and it works the same on every self-hosted server that uses HTTPS.
 
-With it, add a plain, generic preview to share links, so a link pasted into a chat looks good without naming anyone.
+With it, add a proper preview to share links, so a link pasted into a chat looks good. It shows the person's name and the year, and nothing else about their reading.
 
 Direct posting fails for this project on three points:
 
@@ -23,9 +23,9 @@ If direct posting is ever wanted, start with Mastodon. A server can register its
 | Step | What | Effort | Depends on |
 | --- | --- | --- | --- |
 | 1 | Share button on a finished video | Small: `web/common.js`, some CSS, README | HTTPS |
-| 2 | Generic preview on share links | Small: `src/share-page.ts`, one image and its route, one test | Question 1 |
-| 3 | Try both on real phones and in real apps | Small, but needs an iPhone, an Android phone and accounts | Steps 1 and 2 |
-| 4 | Mastodon posting, only if people ask | Large: sign-in flow, stored tokens, upload, errors, tests | Question 3 |
+| 2 | Preview on share links | Small: `src/share-page.ts`, one image and its route, one test | Nothing |
+| 3 | Try both on real phones and in real apps | Small, but needs an iPhone, an Android phone and accounts. The owner does this | Steps 1 and 2 |
+| 4 | Mastodon posting, only if people ask | Large: sign-in flow, stored tokens, upload, errors, tests | Requests from users |
 
 Steps 1 and 2 are independent. Step 1 touches `web/common.js`, which the main page and the admin page share, so build it after the admin console work is merged.
 
@@ -79,22 +79,22 @@ Chat and social apps fetch a pasted link to build a preview. The share page has 
 
 ### What to add
 
-[Open Graph](https://ogp.me/) tags with fixed, generic content:
+[Open Graph](https://ogp.me/) tags:
 
-- `og:title`: "A year in books". No name.
+- `og:title`: "<name>'s <year> in books", the same as the page title. The name is the one the person typed for the video, so it must be escaped like the title is.
 - `og:description`: "Watch the video on OrbitWrapped."
 - `og:image`: one picture shipped with the app, 1200x630, with no personal content. Meta [recommends that size](https://developers.facebook.com/docs/sharing/webmasters/images/), up to 8 MB.
 - `og:type`, `og:url`, and `twitter:card` set to `summary_large_image`.
 
 Leave out `og:video`. It invites apps to play the video inside the preview, and possibly to keep a copy.
 
-Use the same tags on expired links, so a preview never shows whether a link still works.
+On expired links, leave the name out, as the page does today.
 
-This should show less than today: Meta's crawler reads these tags and only [guesses without them](https://developers.facebook.com/docs/sharing/webmasters/). I expect the same of other apps, but didn't confirm it. People who open the link still see the name.
+This names the person just as the page title does today, but no books, authors or numbers. Meta's crawler reads these tags and only [guesses without them](https://developers.facebook.com/docs/sharing/webmasters/). I expect the same of other apps, but didn't confirm it.
 
 ### What a preview can't undo
 
-- **Previews outlive the link.** Meta's crawler ["gathers, caches, and displays"](https://developers.facebook.com/docs/sharing/webmasters/web-crawlers/) what it finds. Turning a link off after 30 days doesn't clear that, which is why it should hold nothing personal.
+- **Previews outlive the link.** Meta's crawler ["gathers, caches, and displays"](https://developers.facebook.com/docs/sharing/webmasters/web-crawlers/) what it finds. Turning a link off, or its 30 days ending, doesn't clear that, so the name and year can stay visible there. People can type another name for the video if they mind.
 - **The link itself is the key.** Whoever sees the post can watch and download the video until the link ends.
 - **Servers at home get no preview.** If the app isn't reachable from the internet, neither the crawler nor other people can open the link. The Share button still works, because it sends the file from the phone.
 
@@ -167,8 +167,10 @@ No change to the video is needed for step 1.
 - Current length and size limits for Bluesky. [Engadget reports](https://engadget.com/2244638/bluesky-now-supports-10-minute-videos-larger-file-sizes/) 10 minutes.
 - How long any platform keeps a cached preview.
 
-## Questions for the owner
+## Decisions
 
-1. **May link previews drop the person's name?** I suggest yes. The alternative is "<name>'s 2026 in books", which looks friendlier but stays in other companies' caches.
-2. **Can you try step 3 on an iPhone and an Android phone**, with Instagram and TikTok installed? Without that, the README can't promise that those apps work.
-3. **Is it fine to leave direct posting out for good, unless people ask?** I suggest yes, with Mastodon first if they do.
+The owner decided on December 28, 2026:
+
+1. **Link previews keep the person's name**, as in "<name>'s 2026 in books".
+2. **The owner tests step 3** on an iPhone and an Android phone, with Instagram and TikTok installed. The README names those apps only if that works.
+3. **Direct posting stays out unless people ask for it.** Mastodon comes first if they do.
