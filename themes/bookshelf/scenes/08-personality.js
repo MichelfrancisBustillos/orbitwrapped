@@ -1,7 +1,7 @@
 // The reading type as the gilded front of a large book.
 scene({
   id: "personality", title: "Reading type", seconds: 5.5, show: (Y) => Y.personality,
-  build({ stage, tl, at, rise, Y }) {
+  build({ stage, tl, at, end, rise, Y }) {
     const body = arrive(stage, tl, at), { name, evidence, hue } = Y.personality, height = 850;
     rise(add(body, "p", "col head", "Your reading type", { top: "284px" }), at + 0.2);
     const book = add(body, "div", "", "", { position: "absolute", left: "150px", top: `${BOARD - height}px`, width: "708px", height: `${height}px`, borderRadius: "6px 18px 18px 6px", background: `linear-gradient(90deg, rgba(0,0,0,.35), rgba(255,255,255,.14) 5%, rgba(0,0,0,.25) 8%, transparent 11%), radial-gradient(circle at 60% 20%, rgba(255,255,255,.16), transparent 60%), ${HUE[hue]}`, boxShadow: "18px 6px 34px rgba(0,0,0,.45)", color: C.brass, textAlign: "center" });
@@ -13,7 +13,7 @@ scene({
     const mark = svg(svg(frame, "g", { transform: "translate(381 170)" }), "g", { "stroke-width": 5 });
     for (let i = 0; i < 16; i++) svg(mark, "path", { d: `M0 -44V${i % 2 ? -64 : -82}`, transform: `rotate(${i * 22.5})` });
     svg(mark, "circle", { r: 30 });
-    tl.fromTo(mark, { rotation: 0, svgOrigin: "0 0" }, { rotation: 45, duration: 5.5, ease: "none" }, at);
+    tl.fromTo(mark, { rotation: 0, svgOrigin: "0 0" }, { rotation: 45, duration: end - at, ease: "none" }, at);
     const text = add(book, "div", "", "", { position: "absolute", left: "124px", top: "270px", width: "514px", height: `${height - 340}px`, display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center", gap: "34px" });
     const lines = add(text, "div"), words = name.split(" ").map((word) => add(lines, "p", "serif", word));
     fitAll(words, 150, 500).forEach((el, i) => {
