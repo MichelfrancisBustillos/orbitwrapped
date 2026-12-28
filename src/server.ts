@@ -614,9 +614,10 @@ function listReaders({ res }: SignedIn) {
 
 /** The themes and music everyone can choose, and added files that can't be used. */
 async function listFiles({ res }: SignedIn) {
+  const tracks = await music.list();
   sendJson(res, 200, {
-    themes: (await themes.list()).map(({ id, name, author, description, license, bundled }) => ({ id, name, author, description, license, bundled })),
-    tracks: (await music.list()).map(({ file, title, artist, license, from }) => ({ file, title, artist, license, from })),
+    themes: (await themes.list()).map((theme) => ({ id: theme.id, name: theme.name, author: theme.author, description: theme.description, license: theme.license, bundled: theme.bundled, music: recommended(theme, tracks) })),
+    tracks: tracks.map(({ file, title, artist, license, from }) => ({ file, title, artist, license, from })),
     problems: [...(await themes.problems()), ...(await music.problems())],
   });
 }

@@ -107,12 +107,11 @@ test("builds a preview with the chosen settings, for its owner only", async () =
   assert.match((await call("GET", `/preview/${preview.body.id}/play.html`)).body, /<iframe id="video" sandbox="allow-scripts" /);
   assert.equal((await call("GET", `/preview/${preview.body.id}/..%2F..%2Forbitwrapped.db`, cookie)).status, 404);
   assert.equal((await call("POST", "/api/videos", other, { project: preview.body.id })).status, 409);
-  const bold = (await call("POST", "/api/previews", cookie, { ...choices, theme: "bold" })).body;
-  assert.equal(bold.scenes.length, 12);
-  assert.match((await call("GET", `/preview/${bold.id}/assets/theme/lib.js`, cookie)).body, /Bold scenes/);
-  const atlas = (await call("POST", "/api/previews", cookie, { ...choices, theme: "atlas" })).body;
-  assert.equal(atlas.scenes.length, 12);
-  assert.match((await call("GET", `/preview/${atlas.id}/assets/theme/lib.js`, cookie)).body, /Night Sky Atlas scenes/);
+  for (const { id, name } of (await call("GET", "/api/overview", cookie)).body.themes) {
+    const { body } = await call("POST", "/api/previews", cookie, { ...choices, theme: id });
+    assert.equal(body.scenes.length, 12, name);
+    if (id !== "cosmic") assert.ok((await call("GET", `/preview/${body.id}/assets/theme/lib.js`, cookie)).body.includes(`${name} scenes`), name);
+  }
   assert.equal((await call("POST", "/api/previews", cookie, { ...choices, theme: "../cosmic" })).status, 400);
   assert.equal((await call("POST", "/api/previews", cookie, { ...choices, music: "../package.json" })).status, 400);
   assert.equal((await call("POST", "/api/previews", cookie, { ...choices, hiddenScenes: (await call("GET", "/api/overview", cookie)).body.themes[0].scenes.map((s: any) => s.id) })).status, 400);

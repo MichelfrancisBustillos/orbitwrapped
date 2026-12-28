@@ -1,0 +1,17 @@
+@font-face { font-family: "Figtree Local"; src: url("../fonts/figtree.woff2") format("woff2"); font-weight: 300 900; }
+* { box-sizing: border-box; margin: 0; }
+html, body { background: #F4F5F1; }
+#root { position: relative; width: 1080px; height: 1920px; overflow: hidden; background: #F4F5F1; color: #15171C; font-family: "Figtree Local", sans-serif; }
+.fill { position: absolute; inset: 0; }
+.stage { overflow: hidden; }
+.big { font-weight: 800; letter-spacing: -0.045em; line-height: 0.9; }
+.lead { font-size: 46px; font-weight: 700; letter-spacing: -0.015em; line-height: 1.15; }
+.small { font-size: 36px; font-weight: 700; line-height: 1.25; }
+.sign { position: absolute; left: 88px; top: 280px; width: 832px; height: 128px; padding: 0 32px; background: #15171C; color: #fff; display: flex; align-items: center; border-radius: 6px; }
+.one { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.two { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.cover { object-fit: cover; display: block; flex: none; outline: 6px solid #15171C; }
+.blank { background: #0057B8; }
+/* Text stays inside x 120-888, y 288-1248, clear of social app buttons. The map runs above and below. */
+.col { position: absolute; left: 120px; top: 290px; width: 768px; }
+.row { display: flex; justify-content: space-between; align-items: baseline; gap: 24px; }

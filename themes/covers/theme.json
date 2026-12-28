@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "id": "covers",
+  "name": "Cover Story",
+  "author": "OrbitWrapped",
+  "description": "The reader's own covers set the colors and fill the screen.",
+  "license": "MIT",
+  "music": "mocha-frapp.m4a"
+}

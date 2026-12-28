@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "id": "bookshelf",
+  "name": "Bookshelf",
+  "author": "OrbitWrapped",
+  "description": "A camera moves down an oak bookcase where every spine means something.",
+  "license": "MIT",
+  "music": "ladada-guitar.m4a"
+}

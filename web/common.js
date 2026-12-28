@@ -19,7 +19,9 @@ async function api(method, path, body) {
 }
 
 const day = (time) => new Date(time).toLocaleDateString(undefined, { month: "long", day: "numeric" });
-const trackOption = (t) => el("option", { value: t.file, textContent: t.artist ? `${t.title}, by ${t.artist}` : t.title });
+/** The track that suits the chosen theme best. A theme from someone else may not name one. */
+const recommendedTrack = () => info.themes.find((t) => t.id === $("#theme").value).music;
+const trackOption = (t) => el("option", { value: t.file, textContent: `${t.title}${t.artist ? `, by ${t.artist}` : ""}${t.file === recommendedTrack() ? " (Recommended)" : ""}` });
 const isActive = (video) => !["done", "failed"].includes(video.status);
 
 /** Whether this browser can hand a video to other apps. Only on https and localhost, and not in Firefox. */

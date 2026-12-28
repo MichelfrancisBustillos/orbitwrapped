@@ -75,12 +75,18 @@ async function loadFiles() {
   $("#problems").hidden = !problems.length;
   $("#problems ul").replaceChildren(...problems.map((p) => el("li", {}, el("strong", { textContent: p.file }), el("small", { textContent: p.problem }))));
   const theme = $("#theme").value, chosen = $("#music").options.length > 0, music = $("#music").value;
+  Object.assign(info, { themes, tracks });
   $("#theme").replaceChildren(...themes.map((t) => el("option", { value: t.id, textContent: t.name })));
-  $("#music").replaceChildren(...tracks.map(trackOption), el("option", { value: "", textContent: "No music" }));
   // Keeps what was chosen, also no music, unless it was just removed.
   $("#theme").value = themes.some((t) => t.id === theme) ? theme : themes[0].id;
-  $("#music").value = chosen && (!music || tracks.some((t) => t.file === music)) ? music : info.defaultTrack;
+  fillMusic(chosen ? music : recommendedTrack());
 }
+function fillMusic(chosen) {
+  $("#music").replaceChildren(...info.tracks.map(trackOption), el("option", { value: "", textContent: "No music" }));
+  $("#music").value = chosen;
+  if ($("#music").selectedIndex < 0) $("#music").value = recommendedTrack() ?? info.defaultTrack;
+}
+$("#theme").addEventListener("change", () => fillMusic($("#music").value === "" ? "" : recommendedTrack()));
 
 async function attempt(error, action) {
   error.textContent = "";

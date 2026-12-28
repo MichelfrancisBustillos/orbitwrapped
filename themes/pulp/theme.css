@@ -1,0 +1,20 @@
+@font-face { font-family: "Anton Local"; src: url("../fonts/anton.ttf") format("truetype"); font-weight: 400; }
+@font-face { font-family: "Bangers Local"; src: url("../fonts/bangers.ttf") format("truetype"); font-weight: 400; }
+@font-face { font-family: "Figtree Local"; src: url("../fonts/figtree.woff2") format("woff2"); font-weight: 300 900; }
+* { box-sizing: border-box; margin: 0; }
+html, body { background: #1B1420; }
+#root { position: relative; width: 1080px; height: 1920px; overflow: hidden; background: #1B1420; font-family: "Figtree Local", sans-serif; }
+.fill { position: absolute; inset: 0; }
+.stage { overflow: hidden; }
+.tall { font-family: "Anton Local", "Figtree Local", sans-serif; font-weight: 400; text-transform: uppercase; line-height: 1.12; }
+.loud { font-family: "Bangers Local", "Figtree Local", sans-serif; font-weight: 400; text-transform: uppercase; letter-spacing: 0.02em; line-height: 1.05; }
+.lead { font-size: 46px; font-weight: 800; letter-spacing: -0.01em; line-height: 1.15; }
+.small { font-size: 36px; font-weight: 800; line-height: 1.25; }
+.one { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.two { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.cover { object-fit: cover; display: block; flex: none; border: 6px solid #1B1420; box-shadow: 10px 10px 0 #1B1420; }
+.blank { background: #D7301F; }
+.dots { position: absolute; background-size: 22px 22px; }
+/* Text stays inside x 120-888, y 288-1248, clear of social app buttons. The painted cover fills the frame. */
+.col { position: absolute; left: 120px; top: 290px; width: 768px; }
+.row { display: flex; justify-content: space-between; align-items: baseline; gap: 24px; }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { test } from "node:test";
 import { prepareMusic } from "../src/music.ts";
@@ -36,4 +36,12 @@ test("does not follow playlists to other files", async () => {
   writeFileSync(`${dir}/list.mp3`, `ffconcat version 1.0\nfile ${real}\n`);
   writeFileSync(`${dir}/hls.mp3`, `#EXTM3U\n#EXT-X-TARGETDURATION:8\n#EXTINF:8,\n${real}\n#EXT-X-ENDLIST\n`);
   for (const name of ["list.mp3", "hls.mp3"]) await assert.rejects(() => prepareMusic(`${dir}/${name}`, out, 20), /must be an MP3/);
+});
+test("every theme recommends a bundled track, and every track is CC0", () => {
+  const tracks = JSON.parse(readFileSync("music/tracks.json", "utf8")) as { file: string; license: string }[];
+  for (const theme of readdirSync("themes", { withFileTypes: true }).filter((entry) => entry.isDirectory())) {
+    const { music } = JSON.parse(readFileSync(`themes/${theme.name}/theme.json`, "utf8"));
+    assert.ok(tracks.some((t) => t.file === music), `${theme.name} recommends ${music}`);
+  }
+  for (const { file, license } of tracks) assert.ok(existsSync(`music/${file}`) && license === "CC0-1.0", file);
 });

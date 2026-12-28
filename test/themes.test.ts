@@ -22,17 +22,25 @@ function stores() {
   return { home, themes, music: new MusicStore(`${home}/music`, themes) };
 }
 const ids = async (store: ThemeStore) => (await store.list()).map((t) => t.id);
+/** The themes that come with the app, which every list starts from. */
+const BUNDLED = readdirSync("themes", { withFileTypes: true }).filter((entry) => entry.isDirectory()).map(({ name }) => name).sort();
+const addedIds = async (store: ThemeStore) => (await store.list()).filter((t) => !t.bundled).map((t) => t.id);
 const refuses = async (store: ThemeStore, bytes: Buffer, why: RegExp) => {
   await assert.rejects(store.install(bytes), (error: Error) => error instanceof ThemeError && why.test(error.message) || assert.fail(`${why} expected, got ${error.stack}`));
 };
 
 test("lists the bundled themes, which can be shared but not changed", async () => {
   const { themes, home } = stores();
-  assert.deepEqual((await themes.list()).map((t) => [t.id, t.name, t.bundled, t.scenes.length]), [["cosmic", "Cosmic", true, 12], ["bold", "Bold", true, 12], ["atlas", "Night Sky Atlas", true, 12]]);
+  const list = await themes.list();
+  assert.deepEqual(list.map((t) => t.id).sort(), BUNDLED);
+  assert.ok(list.every((t) => t.bundled && t.scenes.length === 12));
+  // Cosmic comes first, and the others by name.
+  const names = list.slice(1).map((t) => t.name);
+  assert.deepEqual([list[0]!.id, names], ["cosmic", names.toSorted((a, b) => a.localeCompare(b))]);
   await assert.rejects(themes.remove("cosmic"), /can't be removed/);
   await refuses(themes, zip(theme({ id: "cosmic" })), /belongs to a theme that comes with/);
   writeFileSync(`${home}/themes/sneaky.zip`, zip(theme({ id: "bold" })));
-  assert.deepEqual(await ids(themes), ["cosmic", "bold", "atlas"]);
+  assert.deepEqual((await ids(themes)).sort(), BUNDLED);
   assert.match((await themes.problems())[0]!.problem, /comes with/);
 
   // What is exported works again under another id, with every file the same.
@@ -54,7 +62,7 @@ test("installs, replaces, exports and removes a theme, and finds it again after 
   const again = new ThemeStore(`${home}/themes`, `${home}/unpacked`);
   assert.equal((await again.find("neon"))!.name, "Neon 2");
   await again.remove("neon");
-  assert.deepEqual([await ids(again), readdirSync(`${home}/themes`), readdirSync(`${home}/unpacked`)], [["cosmic", "bold", "atlas"], [], []]);
+  assert.deepEqual([await addedIds(again), readdirSync(`${home}/themes`), readdirSync(`${home}/unpacked`)], [[], [], []]);
   await assert.rejects(again.remove("neon"), /isn't there/);
   await assert.rejects(again.exportZip("../../package"), /isn't there/);
 });
@@ -68,7 +76,7 @@ test("takes files dropped into the folder by hand, and says what is wrong with t
   drop("notes.txt", "ignored");
   drop(".half.zip", "ignored");
   symlinkSync("/etc/passwd", `${home}/themes/link.zip`);
-  assert.deepEqual(await ids(themes), ["cosmic", "bold", "neon", "atlas"]);
+  assert.deepEqual(await addedIds(themes), ["neon"]);
   assert.deepEqual((await themes.problems()).map((p) => p.file), ["broken.zip", "copy.zip"]);
   // Installing replaces the dropped file with that id, whatever its name.
   await themes.install(zip(theme({ name: "New" })));
@@ -175,7 +183,7 @@ test("keeps added music apart from what comes with the app", async () => {
   const { themes, music, home } = stores();
   const bytes = tone("tone.mp3"), details = { file: "tone.mp3", title: "Tone", artist: "Someone", license: "CC0-1.0", source: "" };
   const bundled = (await music.list()).map((t) => t.file);
-  assert.equal(bundled.length, 4);
+  assert.deepEqual([...bundled].sort(), readdirSync("music").filter((file) => file !== "tracks.json").sort());
   assert.deepEqual(await music.add(bytes, details), { ...details, from: "added" });
   assert.ok(readFileSync((await music.path("tone.mp3"))!).equals(bytes));
   for (const [changes, why] of [[{}, /already a track/], [{ file: "TONE.mp3" }, /already a track/], [{ file: "space-battle.m4a" }, /already a track/], [{ file: "../x.mp3" }, /file name/], [{ file: ".x.mp3" }, /file name/], [{ file: "x.exe" }, /file name/], [{ file: "x.mp3", title: " " }, /title/], [{ file: "x.mp3", artist: "a".repeat(201) }, /200 characters/]] as const) await assert.rejects(music.add(bytes, { ...details, ...changes }), why);
@@ -187,7 +195,7 @@ test("keeps added music apart from what comes with the app", async () => {
   writeFileSync(`${home}/music/bad.mp3`, "not audio");
   writeFileSync(`${home}/music/space-battle.m4a`, bytes);
   symlinkSync(`${dir}/tone.mp3`, `${home}/music/link.mp3`);
-  assert.deepEqual((await music.list()).slice(4).map((t) => [t.file, t.title, t.artist, t.from]), [["tone.mp3", "Tone", "Someone", "added"], ["Über Song.mp3", "Über Song", "", "added"]]);
+  assert.deepEqual((await music.list()).slice(bundled.length).map((t) => [t.file, t.title, t.artist, t.from]), [["tone.mp3", "Tone", "Someone", "added"], ["Über Song.mp3", "Über Song", "", "added"]]);
   assert.deepEqual((await music.problems()).map((p) => p.file), ["bad.mp3", "space-battle.m4a"]);
   assert.equal(await music.path("space-battle.m4a"), "music/space-battle.m4a");
   for (const file of ["../package.json", "tracks.json", null, undefined, "bad.mp3"]) assert.equal(await music.path(file), null);

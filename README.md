@@ -18,6 +18,30 @@ OrbitWrapped is a small self-hosted web app that sits next to your BookOrbit ser
 
 ![Five scenes of the Night Sky Atlas theme: the year drawn as constellations, a star for each of 47 finished books, the longest-read books, genres as a rose, and every reading day around a ring.](docs/images/atlas.jpg)
 
+**Library Card**
+
+![Five scenes of the Library Card theme: the reader's card stamped with the year, a tally mark for each of 47 finished books, the top author's catalog card, the reading type as a stamp, and the filled-in record of the year.](docs/images/library.jpg)
+
+**Cover Story**
+
+![Five scenes of the Cover Story theme: the year above a fan of covers, a wall of finished books, time spent split on a cover, the top author with their covers, and every reading day uncovering a piece of one.](docs/images/covers.jpg)
+
+**Transit Map**
+
+![Five scenes of the Transit Map theme: the year as four route bullets, a stop for each of 47 finished books, genres as branching lines, the reading type as a large bullet, and the year on a departure board.](docs/images/transit.jpg)
+
+**Pulp**
+
+![Five scenes of the Pulp theme: a city under a red moon, a rocket for the number of books, a clock, months as buildings, and the reading type with a pair of eyes.](docs/images/pulp.jpg)
+
+**Bookshelf**
+
+![Five scenes of the Bookshelf theme: the year as four fat books, a spine for every finished book, the top books as a pile, the reading type on a gilded cover, and a highlight in an open book.](docs/images/bookshelf.jpg)
+
+**Arcade**
+
+![Five scenes of the Arcade theme: the title screen, an invader for every finished book, the high scores, a wall of bricks with a brick for every day, and the reading type as a character.](docs/images/arcade.jpg)
+
 The books, authors and covers in these pictures are invented.
 
 ## What it does
@@ -25,7 +49,7 @@ The books, authors and covers in these pictures are invented.
 - Shows books finished, pages, time spent, top books and authors, genres, reading days, a reading type, last year and goal, the highest rated book, a highlight and a summary. Scenes without enough data are left out.
 - Lets people leave out whole libraries or book types, such as comics and magazines, so they don't count at all.
 - Lets people hide scenes, and hide books so they are never named or shown.
-- Comes with four free tracks. People can also upload their own, up to 25 MB.
+- Comes with free music and recommends a track for each theme. People can also upload their own, up to 25 MB.
 - Takes more [themes and music](#add-themes-and-music). A theme is a single zip that you can share.
 - Shares the video straight from a phone or computer to other apps, through the device's own share sheet.
 - Creates share links that expire, with no account needed to watch.
@@ -139,7 +163,7 @@ Select **Share** next to a finished video, wait until it is ready, then select *
 - **Share** only appears over HTTPS, and in browsers that can pass on videos. Firefox can't. Use **Download** there.
 - Which apps are offered is up to the device and the apps.
 - Once a video is posted, OrbitWrapped can't take it back.
-- If you uploaded your own music, the app you post to may mute or block the video because of its copyright. The four included tracks are free to use.
+- If you uploaded your own music, the app you post to may mute or block the video because of its copyright. The included tracks are free to use.
 
 ### Leave things out
 
@@ -413,7 +437,7 @@ OrbitWrapped's own code is under the [MIT licence](LICENSE). These parts have th
 | Part | Licence |
 | --- | --- |
 | [GSAP](https://gsap.com), which animates the scenes (`assets/gsap.min.js`) | [GSAP Standard "No Charge" licence](https://gsap.com/standard-license). It is not open source. Read it before you build something else on this code. |
-| [Unbounded](https://github.com/googlefonts/unbounded), [Figtree](https://github.com/erikdkennedy/figtree) and [EB Garamond](https://github.com/octaviopardo/EBGaramond12) fonts | [SIL Open Font License 1.1](assets/fonts/OFL.txt) |
+| [Unbounded](https://github.com/googlefonts/unbounded), [Figtree](https://github.com/erikdkennedy/figtree), [EB Garamond](https://github.com/octaviopardo/EBGaramond12), [Courier Prime](https://github.com/quoteunquoteapps/CourierPrime), [Anton](https://github.com/googlefonts/AntonFont), [Bangers](https://github.com/googlefonts/bangers) and [Press Start 2P](https://github.com/codeman38/PressStart2P) fonts | [SIL Open Font License 1.1](assets/fonts/OFL.txt) |
 | [HyperFrames](https://github.com/heygen-com/hyperframes), which renders the video (installed in the image) | Apache 2.0 |
 | [FFmpeg](https://ffmpeg.org) (installed in the image) | GPL build from [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds), made from FFmpeg commit [`1a748fe2cd`](https://github.com/FFmpeg/FFmpeg/commit/1a748fe2cd) |
 | [Chrome Headless Shell](https://github.com/GoogleChromeLabs/chrome-for-testing), which draws the frames (installed in the image) | Chromium's BSD licence and those of its parts |
@@ -424,5 +448,12 @@ The bundled music is dedicated to the public domain (CC0). Thank you to its arti
 - [Cosmic Navigation](https://opengameart.org/content/cosmic-navigation) by Synth-thetic
 - [Exploration Theme](https://opengameart.org/content/exploration-theme) by Cleyton Kauffman
 - [Space Battle](https://opengameart.org/content/space-battle) by MintoDog
+- [Rhythm Factory](https://opengameart.org/content/rhythm-factory) by Zane Little Music
+- [Chill lofi inspired](https://opengameart.org/content/chill-lofi-inspired) by omfgdude
+- [Mocha Frapp](https://opengameart.org/content/mocha-frapp) by Alex McCulloch (Pro Sensory)
+- [Midnight Cruiser](https://opengameart.org/content/midnight-cruiser) by Zane Little Music
+- [Jazzy Battle Theme](https://opengameart.org/content/jazzy-battle-theme) by MintoDog
+- [LaDaDa Guitar](https://opengameart.org/content/ladada-guitar) by Alex McCulloch (Pro Sensory)
+- [It Takes A Hero](https://opengameart.org/content/it-takes-a-hero) by Zane Little Music
 
 BookOrbit and Spotify are names of their respective owners.

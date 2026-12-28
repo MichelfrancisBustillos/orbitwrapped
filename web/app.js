@@ -106,9 +106,6 @@ const settings = () => ({
 });
 
 const chosenTheme = () => info.themes.find((t) => t.id === $("#theme").value);
-/** The track that suits the chosen theme. It changes with the theme until someone picks another one. */
-let suggested = null;
-const suggest = () => (suggested = chosenTheme().music ?? info.defaultTrack);
 function fillMusic(chosen) {
   $("#music").replaceChildren(
     ...info.tracks.map(trackOption),
@@ -116,7 +113,7 @@ function fillMusic(chosen) {
     el("option", { value: "", textContent: "No music" }),
   );
   $("#music").value = chosen;
-  if ($("#music").selectedIndex < 0) $("#music").value = suggest();
+  if ($("#music").selectedIndex < 0) $("#music").value = recommendedTrack() ?? info.defaultTrack;
 }
 function fillScenes(hidden) {
   const { scenes } = chosenTheme();
@@ -182,8 +179,7 @@ async function loadYear() {
   $("#name").value = data.name;
   $("#book-search").value = "";
   $("#theme").value = info.themes.some((t) => t.id === saved.theme) ? saved.theme : info.themes[0].id;
-  fillMusic(saved.music === null ? "" : (saved.music ?? suggest()));
-  suggest();
+  fillMusic(saved.music === null ? "" : (saved.music ?? recommendedTrack()));
   fillScenes(data.hiddenScenes);
   fillLeftOut(data);
   fillBooks();
@@ -229,9 +225,9 @@ $("#settings").addEventListener("input", (event) => {
 $("#year").addEventListener("change", loadYear);
 $("#theme").addEventListener("change", () => {
   fillScenes(settings().hiddenScenes);
-  const follows = $("#music").value === suggested;
-  suggest();
-  if (follows) $("#music").value = suggested;
+  // Someone's own music stays, and so does no music.
+  const music = $("#music").value;
+  fillMusic(music === "upload" || music === "" ? music : recommendedTrack());
 });
 $("#left-out").addEventListener("change", countLeftOut);
 $("#book-search").addEventListener("input", fillBooks);
