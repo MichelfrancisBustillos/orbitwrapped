@@ -3,10 +3,12 @@ import { rmSync } from "node:fs";
 import { composeYear } from "./compose-year.ts";
 import { coverFolder } from "./covers.ts";
 import type { Links } from "./links.ts";
+import type { MusicStore } from "./music-store.ts";
 import { fetchReading } from "./reading.ts";
 import { isEmpty, tally } from "./tally.ts";
 import type { Renderer } from "./renderer.ts";
 import type { Job, Store } from "./store.ts";
+import type { ThemeStore } from "./theme-store.ts";
 import { buildVideo } from "./video.ts";
 
 /** Prepares the videos of admin runs one person at a time, then hands them to the renderer. Unfinished ones resume after a restart. */
@@ -14,13 +16,17 @@ export class Runs {
   readonly #store: Store;
   readonly #links: Links;
   readonly #renderer: Renderer;
+  readonly #themes: ThemeStore;
+  readonly #music: MusicStore;
   readonly #projectsDir: string;
   readonly #coversDir: string;
   #working = false;
-  constructor(store: Store, links: Links, renderer: Renderer, projectsDir: string, coversDir: string) {
+  constructor(store: Store, links: Links, renderer: Renderer, themes: ThemeStore, music: MusicStore, projectsDir: string, coversDir: string) {
     this.#store = store;
     this.#links = links;
     this.#renderer = renderer;
+    this.#themes = themes;
+    this.#music = music;
     this.#projectsDir = projectsDir;
     this.#coversDir = coversDir;
   }
@@ -45,6 +51,10 @@ export class Runs {
   async #prepare(job: Job): Promise<string | null> {
     const link = this.#store.link(job.user_id);
     if (!link?.in_runs) return "They left admin runs.";
+    const theme = await this.#themes.find(job.theme);
+    if (!theme) return "The theme was removed.";
+    const music = await this.#music.path(job.music);
+    if (job.music && !music) return "The music was removed.";
     const opened = await this.#links.open(link);
     if ("problem" in opened) return opened.problem;
     const { api } = opened;
@@ -58,7 +68,7 @@ export class Runs {
     const project = randomUUID();
     const dir = `${this.#projectsDir}/${project}`;
     try {
-      await buildVideo(year, this.#coversDir, dir, { theme: job.theme!, hiddenScenes: saved?.hiddenScenes ?? [], music: job.music && `music/${job.music}` });
+      await buildVideo(year, this.#coversDir, dir, { theme, hiddenScenes: (saved?.hiddenScenes ?? []).filter((id) => theme.scenes.some((s) => s.id === id)), music });
     } catch (error) {
       rmSync(dir, { recursive: true, force: true });
       throw error;

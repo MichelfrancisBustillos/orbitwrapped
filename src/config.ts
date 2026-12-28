@@ -50,6 +50,9 @@ export const config = {
   /** Whether to create videos on an NVIDIA graphics card. */
   gpu: gpu === "true",
   dataDir: process.env.DATA_DIR ?? "/data",
+  /** Themes and music added to the ones that come with the app. */
+  themesDir: process.env.THEMES_DIR ?? "/themes",
+  musicDir: process.env.MUSIC_DIR ?? "/music",
   port: Number(process.env.PORT ?? 8080),
 };
 export const KEEP_DAYS = 30;

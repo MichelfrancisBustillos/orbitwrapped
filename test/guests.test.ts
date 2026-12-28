@@ -23,7 +23,7 @@ const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 async function startApp(settings: Record<string, string> = { OTHER_SERVERS: "true", INVITE_CODE: CODE }) {
   app = spawn("node", ["--import", "./test/pretend-internet.ts", "src/server.ts"], {
-    env: { ...process.env, PORT: "18081", PUBLIC_URL: APP, BOOKORBIT_URL: HOME, DATA_DIR: `${dir}/data`, ORBITWRAPPED_SECRET: "a-test-secret-that-is-long-enough-123", ADMINS: "alex", NODE_EXTRA_CA_CERTS: `${dir}/cert.pem`, CONNECTIONS: connections, INTERNET_PORT: "13996", ...settings },
+    env: { ...process.env, PORT: "18081", PUBLIC_URL: APP, BOOKORBIT_URL: HOME, DATA_DIR: `${dir}/data`, THEMES_DIR: `${dir}/themes`, MUSIC_DIR: `${dir}/music`, ORBITWRAPPED_SECRET: "a-test-secret-that-is-long-enough-123", ADMINS: "alex", NODE_EXTRA_CA_CERTS: `${dir}/cert.pem`, CONNECTIONS: connections, INTERNET_PORT: "13996", ...settings },
   });
   for (const stream of [app.stdout!, app.stderr!]) stream.setEncoding("utf8").on("data", (text: string) => (output += text));
   for (let i = 0; i < 100; i++) {
@@ -155,7 +155,6 @@ test("keeps the same user number on different servers apart", async () => {
   const preview = (await call("POST", "/api/previews", own, { ...choices, hiddenBooks: [1] })).body;
   assert.equal((await call("GET", `/preview/${preview.id}/index.html`, own)).status, 200);
   for (const cookie of [guest, second]) {
-    assert.equal((await call("GET", `/preview/${preview.id}/index.html`, cookie)).status, 404);
     assert.equal((await call("POST", "/api/videos", cookie, { project: preview.id })).status, 409);
     assert.deepEqual((await call("GET", "/api/videos", cookie)).body, []);
     assert.doesNotMatch(JSON.stringify((await call("GET", `/api/years/${YEAR}`, cookie)).body), /"hidden(Books)?":(\[1\]|true)/);

@@ -1,4 +1,5 @@
 // Plays a built video in the browser. The renderer steps the same timeline frame by frame, so both show the same picture.
+// Themes can come from anyone, so the video sits in a sandbox. This page only tells it which moment to show, and plays the music.
 const frame = document.getElementById("video"), toggle = document.getElementById("toggle"), seek = document.getElementById("seek"), time = document.getElementById("time");
 const MAX_DRIFT = 0.15;
 
@@ -6,22 +7,15 @@ const fitFrame = () => (frame.style.transform = `scale(${innerWidth / 1080})`);
 addEventListener("resize", fitFrame);
 fitFrame();
 
-async function open() {
-  if (frame.contentDocument?.readyState !== "complete" || frame.contentWindow.location.href === "about:blank") await new Promise((done) => frame.addEventListener("load", done, { once: true }));
-  const page = frame.contentWindow, doc = frame.contentDocument;
-  while (!page.__timelines?.orbitwrapped) await new Promise((done) => setTimeout(done, 30));
-  const timeline = page.__timelines.orbitwrapped, audio = doc.querySelector("audio");
-  const total = Number(doc.querySelector("#root").dataset.duration);
-  const clips = [...doc.querySelectorAll(".clip")].map((el) => ({ el, start: Number(el.dataset.start), end: Number(el.dataset.start) + Number(el.dataset.duration) }));
+function start({ total, fadeIn, fadeOut, music }) {
+  const audio = music ? new Audio("assets/music.m4a") : null;
   const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
   let now = 0, playing = false, last = 0;
 
   function show() {
     // The very end still belongs to the last scene.
-    const at = Math.min(now, total - 0.01);
-    timeline.time(at);
-    for (const { el, start, end } of clips) el.style.visibility = at >= start && at < end ? "visible" : "hidden";
-    if (audio) audio.volume = Math.max(0, Math.min(1, now / Number(audio.dataset.fadeIn), (total - now) / Number(audio.dataset.fadeOut)));
+    frame.contentWindow.postMessage(Math.min(now, total - 0.01), "*");
+    if (audio) audio.volume = Math.max(0, Math.min(1, now / fadeIn, (total - now) / fadeOut));
     seek.value = now;
     time.textContent = `${clock(now)} / ${clock(total)}`;
   }
@@ -57,4 +51,12 @@ async function open() {
   });
   show();
 }
-open();
+
+addEventListener("message", function ready({ source, data }) {
+  // The theme shares a page with what sends this, so nothing but numbers is taken from it.
+  if (source !== frame.contentWindow || !(data?.total > 0)) return;
+  removeEventListener("message", ready);
+  start({ total: Number(data.total), fadeIn: Number(data.fadeIn) || 1, fadeOut: Number(data.fadeOut) || 1, music: data.music === true });
+});
+// Loaded only now, so its message can't come before this page listens.
+frame.src = "index.html";

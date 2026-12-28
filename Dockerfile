@@ -38,6 +38,14 @@ RUN mkdir -p /usr/share/glvnd/egl_vendor.d \
 
 RUN npm install -g hyperframes@${HYPERFRAMES_VERSION}
 
+# Themes can come from anyone, so nothing in a video may reach the network while it is created. The renderer sends everything
+# through a proxy of its own that refuses the listed addresses, which are all of them. The second proxy doesn't exist, so names
+# are never looked up either. The renderer's own checks for updates are off.
+ENV PRODUCER_RESTRICT_PAGE_NETWORK=true \
+    PRODUCER_NON_PUBLIC_CIDRS=0.0.0.0/0,::/0 \
+    HYPERFRAMES_CAPTURE_PROXY=http://127.0.0.1:9 \
+    HYPERFRAMES_NO_UPDATE_CHECK=1
+
 WORKDIR /app
 COPY package.json ./
 COPY assets ./assets
@@ -46,7 +54,7 @@ COPY themes ./themes
 COPY web ./web
 COPY src ./src
 
-RUN mkdir /data && chown node:node /data
+RUN mkdir /data /themes /music && chown node:node /data /themes /music
 VOLUME /data
 USER node
 # SQLite support in Node 22 still prints an "experimental" warning.

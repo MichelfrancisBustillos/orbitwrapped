@@ -95,7 +95,7 @@ attempt($("#page-error"), async () => {
   $("#year").replaceChildren(...info.years.map((y) => el("option", { value: y, textContent: y })));
   // In January the year people want to look back on is the one that just ended.
   if (new Date().getMonth() === 0) $("#year").selectedIndex = 1;
-  $("#theme").replaceChildren(...info.themes.map((t) => el("option", { value: t.id, textContent: t.title })));
+  $("#theme").replaceChildren(...info.themes.map((t) => el("option", { value: t.id, textContent: t.name })));
   $("#music").replaceChildren(...info.tracks.map(trackOption), el("option", { value: "", textContent: "No music" }));
   $("#music").value = info.defaultTrack;
   $("#admin-body").hidden = false;
