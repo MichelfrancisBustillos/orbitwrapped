@@ -39,7 +39,8 @@ function shareControl(video, path) {
     button.textContent = "Getting it ready…";
     note.textContent = "";
     try {
-      const response = await fetch(`${path}/file`);
+      // "download" counts it as exported in the admin console.
+      const response = await fetch(`${path}/file?download`);
       if (!response.ok) throw new Error(`The video answered ${response.status}`);
       file = new File([await response.blob()], `orbitwrapped-${video.year}.mp4`, { type: "video/mp4" });
       note.textContent = "Once you post it, OrbitWrapped can't take it back.";
