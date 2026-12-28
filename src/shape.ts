@@ -12,6 +12,7 @@ const wrong = (where: string, wanted: string): never => {
 
 export const integer: Shape<number> = (value, where) => (Number.isSafeInteger(value) ? (value as number) : wrong(where, "a whole number"));
 export const number: Shape<number> = (value, where) => (Number.isFinite(value) ? (value as number) : wrong(where, "a number"));
+export const boolean: Shape<boolean> = (value, where) => (typeof value === "boolean" ? value : wrong(where, "true or false"));
 /** Overlong text is cut rather than refused. */
 export const text: Shape<string> = (value, where) => (typeof value === "string" ? value.slice(0, MAX_TEXT) : wrong(where, "text"));
 export const date: Shape<string> = (value, where) => (typeof value === "string" && value.length < 40 && !Number.isNaN(Date.parse(value)) ? value : wrong(where, "a date"));

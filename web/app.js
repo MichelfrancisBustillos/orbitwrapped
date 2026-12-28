@@ -32,10 +32,12 @@ async function showSignIn(message = "") {
   $("#sso a").textContent = `Sign in with ${options.sso}`;
   $("#linking").hidden = linking === null;
   $("#linking strong").textContent = linking;
-  // When single sign-on is enough, a key is the exception.
+  // When people don't need a key, using one is the exception. Single sign-on comes before a password.
   const optional = options.keyless && linking === null;
   $("#key-form").hidden = optional;
   $("#use-key").hidden = !optional;
+  $("#password-form").hidden = !optional || options.sso !== null;
+  $("#use-password").hidden = !optional || options.sso === null;
   $("#key-form .button").textContent = linking === null ? "Sign in" : "Link key";
 }
 $("#key-form").addEventListener("submit", async (event) => {
@@ -54,11 +56,30 @@ $("#key-form").addEventListener("submit", async (event) => {
   }
   button.disabled = false;
 });
-$("#use-key").addEventListener("click", () => {
-  $("#use-key").hidden = true;
-  $("#key-form").hidden = false;
-  $("#key").focus();
+$("#password-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = $("#password-form .button"), error = $("#password-form .error");
+  button.disabled = true;
+  error.textContent = "";
+  try {
+    await api("POST", "/api/session/password", { username: $("#username").value, password: $("#password").value });
+    await start();
+  } catch (problem) {
+    error.textContent = problem.message;
+  }
+  $("#password").value = "";
+  button.disabled = false;
 });
+/** Shows one of the two forms, and offers the other one. */
+function swapForm(form, field) {
+  for (const name of ["password", "key"]) {
+    $(`#${name}-form`).hidden = name !== form;
+    $(`#use-${name}`).hidden = name === form;
+  }
+  $(field).focus();
+}
+$("#use-password").addEventListener("click", () => swapForm("password", "#username"));
+$("#use-key").addEventListener("click", () => swapForm("key", "#key"));
 $("#cancel-linking").addEventListener("click", async () => {
   await api("DELETE", "/api/linking");
   location.reload();
@@ -242,6 +263,7 @@ $("#own-key").addEventListener("submit", async (event) => {
 function fillAccess() {
   $("#admin-link").hidden = !info.admin;
   $("#own-key").hidden = !info.shared;
+  $("#own-key-saved").hidden = !info.savesKeys;
   $("#access").hidden = !info.runs && !info.sso;
   $("#runs-row").hidden = !info.runs;
   $("#in-runs").checked = info.runs?.joined ?? false;

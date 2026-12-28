@@ -1,5 +1,6 @@
 // A stand-in for BookOrbit with one invented reading year, for tests and for trying the app without a real server.
 // Run: node test/fake-bookorbit.ts [port]   Keys: "alex-key", "bo-key", "cy-key", and "admin-key" for what people share.
+// Passwords are the username followed by "-password".
 import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 
@@ -15,6 +16,9 @@ export const views: number[] = [];
 /** What each person shares with BookOrbit's admins, and keys that were revoked. Tests change both. */
 export const sharing: Record<number, string> = { 1: "private", 2: "detailed", 3: "private" };
 export const revoked = new Set<string>();
+/** Sessions opened with a password and not closed yet, and what BookOrbit answers instead of signing someone in. Tests use both. */
+export const openSessions = new Set<string>();
+export const login: { refuse: { status: number; errorCode?: string } | null; defaultPassword: boolean; tries: number } = { refuse: null, defaultPassword: false, tries: 0 };
 export const YEAR = 2025;
 const BOOKS = [
   ["The Salt Meridian", "Ines Corvane"], ["Lanterns at Low Tide", "Tobias Wrenfield"], ["A Brief Atlas of Rain", "Mina Okonjo-Vale"], ["Cinder Parliament", "R. T. Halloway"],
@@ -96,8 +100,30 @@ function answer(path: string, query: URLSearchParams, user: { id: number }): unk
   return undefined;
 }
 
+/** Signing in with a password, the way BookOrbit's phone app does it, and out again. Capitals in the username don't count. */
+async function handleLogin(path: string, req: IncomingMessage, res: ServerResponse) {
+  const chunks: Buffer[] = [];
+  for await (const chunk of req as AsyncIterable<Buffer>) chunks.push(chunk);
+  const reply = (status: number, body: object) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
+  if (req.headers["content-type"] !== "application/json") return reply(415, {});
+  const body = JSON.parse(Buffer.concat(chunks).toString());
+  if (path === "/auth/logout") {
+    openSessions.delete(body.refreshToken);
+    return reply(200, {});
+  }
+  login.tries++;
+  if (login.refuse) return reply(login.refuse.status, login.refuse);
+  const user = Object.values(USERS).find((u) => u.username === String(body.username).toLowerCase());
+  if (!user || body.password !== `${user.username}-password`) return reply(401, {});
+  if (body.clientKind !== "native") return reply(200, { user });
+  const refreshToken = `refresh-${login.tries}`;
+  openSessions.add(refreshToken);
+  reply(200, { accessToken: "access", refreshToken, sessionId: login.tries, user: { ...user, isDefaultPassword: login.defaultPassword } });
+}
+
 export function handle(req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url!, "http://fake");
+  if (req.method === "POST" && /\/auth\/(login|logout)$/.test(url.pathname)) return void handleLogin(url.pathname.replace("/api/v1", ""), req, res);
   const key = String(req.headers["x-api-key"]);
   const user = USERS[key];
   if (!user || revoked.has(key)) return res.writeHead(401).end("{}");

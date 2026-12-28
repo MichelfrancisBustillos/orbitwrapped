@@ -12,8 +12,8 @@ export type User = { id: number; name: string; username: string };
 /** `guest` is someone from another server than the one this app was set up for. */
 export type Session = { user: User; api: BookOrbit; server: string; guest: boolean } & (
   | { apiKey: string; shared: null }
-  /** Someone without a key. `api` then belongs to an admin, so it must only be used for what this person shares. */
-  | { apiKey: null; shared: { person: Person; subject: string } }
+  /** Someone without a key. `api` then belongs to an admin, so it must only be used for what this person shares. The subject is theirs at the single sign-on provider, if they used it. */
+  | { apiKey: null; shared: { person: Person; subject: string | null } }
 );
 /** The server this app was set up for, and the code guests need, or null when guests aren't allowed. */
 export type Access = { home: string; guests: { code: string | null } | null };
@@ -50,7 +50,7 @@ export class Sessions {
   }
 
   /** Signs in someone who proved who they are, without a key of their own. Lasts until they leave or the app restarts. */
-  signInShared(person: Person, subject: string, api: BookOrbit): string {
+  signInShared(person: Person, subject: string | null, api: BookOrbit): string {
     const server = this.#access.home;
     const user = { id: this.#store.account(server, person.id), name: person.name, username: person.username };
     return this.#open({ user, api, apiKey: null, server, guest: false, shared: { person, subject } });

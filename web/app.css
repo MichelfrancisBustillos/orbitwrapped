@@ -31,6 +31,8 @@ small { display: block; }
 
 #sign-in { max-width: 560px; margin: 8vh auto 0; padding: 24px; }
 #sign-in .button { margin-top: 20px; }
+#password-form label:not(:first-child) { margin-top: 16px; }
+#use-password, #use-key { display: block; margin-top: 12px; }
 #server-row, #code-row { margin-bottom: 20px; }
 
 #studio { display: grid; grid-template-columns: minmax(0, 340px) minmax(0, 1fr); gap: 56px; max-width: 1080px; margin: auto; padding: 12px 24px 80px; align-items: start; }
