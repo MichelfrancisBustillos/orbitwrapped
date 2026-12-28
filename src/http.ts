@@ -14,7 +14,7 @@ export class HttpError extends Error {
 
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml",
-  ".jpg": "image/jpeg", ".woff2": "font/woff2", ".m4a": "audio/mp4", ".mp4": "video/mp4",
+  ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".woff2": "font/woff2", ".m4a": "audio/mp4", ".mp4": "video/mp4",
 };
 const MAX_JSON = 256 * 1024;
 
@@ -22,16 +22,23 @@ export function sendJson(res: ServerResponse, status: number, body: unknown) {
   res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify(body));
 }
 
-export async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
+export async function readBody(req: IncomingMessage, most: number, tooLarge: string): Promise<Buffer> {
+  // Refusing before anything is read lets the answer reach a browser that is still sending.
+  if (Number(req.headers["content-length"]) > most) throw new HttpError(413, tooLarge);
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req as AsyncIterable<Buffer>) {
     size += chunk.length;
-    if (size > MAX_JSON) throw new HttpError(413, "That request is too large.");
+    if (size > most) throw new HttpError(413, tooLarge);
     chunks.push(chunk);
   }
+  return Buffer.concat(chunks);
+}
+
+export async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
+  const bytes = await readBody(req, MAX_JSON, "That request is too large.");
   try {
-    const body: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    const body: unknown = JSON.parse(bytes.toString("utf8"));
     if (typeof body === "object" && body !== null && !Array.isArray(body)) return body as Record<string, unknown>;
   } catch {}
   throw new HttpError(400, "That request could not be read.");

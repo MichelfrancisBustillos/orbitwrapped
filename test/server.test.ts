@@ -1,11 +1,13 @@
 // Runs the whole app against the stand-in BookOrbit. A stub replaces the video renderer so this stays quick.
 import assert from "node:assert/strict";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { after, before, test } from "node:test";
 import { fakeBookOrbit, outdated, revoked, sharing, views, YEAR } from "./fake-bookorbit.ts";
 import { fakeOidc, next } from "./fake-oidc.ts";
+import { theme, zip } from "./make-zip.ts";
 
 const APP = "http://localhost:18080";
 const dir = mkdtempSync(`${tmpdir()}/ow-server-`);
@@ -15,7 +17,7 @@ const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 async function startApp(more: Record<string, string> = {}) {
   app = spawn("node", ["src/server.ts"], {
-    env: { ...process.env, PATH: `${dir}/bin:${process.env.PATH}`, PORT: "18080", PUBLIC_URL: APP, BOOKORBIT_URL: "http://localhost:13999", DATA_DIR: `${dir}/data`, ORBITWRAPPED_SECRET: "a-test-secret-that-is-long-enough-123", ADMINS: "alex", OIDC_ISSUER: "http://localhost:13998/app/", OIDC_CLIENT_ID: "orbitwrapped", OIDC_CLIENT_SECRET: "test-client-secret", OIDC_NAME: "Test SSO", ...more },
+    env: { ...process.env, PATH: `${dir}/bin:${process.env.PATH}`, PORT: "18080", PUBLIC_URL: APP, BOOKORBIT_URL: "http://localhost:13999", DATA_DIR: `${dir}/data`, THEMES_DIR: `${dir}/themes`, MUSIC_DIR: `${dir}/music`, ORBITWRAPPED_SECRET: "a-test-secret-that-is-long-enough-123", ADMINS: "alex", OIDC_ISSUER: "http://localhost:13998/app/", OIDC_CLIENT_ID: "orbitwrapped", OIDC_CLIENT_SECRET: "test-client-secret", OIDC_NAME: "Test SSO", ...more },
   });
   for (const stream of [app.stdout!, app.stderr!]) stream.setEncoding("utf8").on("data", (text: string) => (output += text));
   for (let i = 0; i < 100; i++) {
@@ -34,7 +36,7 @@ const oidc = await fakeOidc(13998);
 before(async () => {
   mkdirSync(`${dir}/bin`);
   // While the file "hold" exists, a render keeps running.
-  writeFileSync(`${dir}/bin/hyperframes`, `#!/bin/sh\necho '@hf-progress {"code":"capture","pct":40}'\nfor last; do :; done\ntouch "$(dirname "$last")/scratch"\nwhile [ -f ${dir}/hold ]; do sleep 0.05; done\nprintf 0123456789 > "$last"\n`);
+  writeFileSync(`${dir}/bin/hyperframes`, `#!/bin/sh\nenv > ${dir}/render-env\necho '@hf-progress {"code":"capture","pct":40}'\nfor last; do :; done\ntouch "$(dirname "$last")/scratch"\nwhile [ -f ${dir}/hold ]; do sleep 0.05; done\nprintf 0123456789 > "$last"\n`);
   chmodSync(`${dir}/bin/hyperframes`, 0o755);
   await startApp();
 });
@@ -93,7 +95,16 @@ test("builds a preview with the chosen settings, for its owner only", async () =
   const data = (await call("GET", `/preview/${preview.body.id}/assets/year.js`, cookie)).body as string;
   assert.doesNotMatch(data, /Salt Meridian/);
   assert.match(data, /"booksFinished":12/);
-  assert.equal((await call("GET", `/preview/${preview.body.id}/index.html`, other)).status, 404);
+  // A page in a sandbox sends no cookies, so the address alone opens a preview. It has to keep the page apart from the app.
+  assert.equal((await call("GET", `/preview/${randomUUID()}/index.html`, cookie)).status, 404);
+  for (const path of ["index.html", "assets/theme/lib.js", "assets/fonts/figtree.woff2"]) {
+    const page = await call("GET", `/preview/${preview.body.id}/${path}`);
+    const policy = page.headers.get("content-security-policy")!;
+    assert.deepEqual([page.status, page.headers.get("access-control-allow-origin")], [200, "*"]);
+    assert.match(policy, /^sandbox allow-scripts; default-src 'none'; /);
+    assert.doesNotMatch(policy, /'self'(?!; base-uri)|connect-src|allow-same-origin/);
+  }
+  assert.match((await call("GET", `/preview/${preview.body.id}/play.html`)).body, /<iframe id="video" sandbox="allow-scripts" /);
   assert.equal((await call("GET", `/preview/${preview.body.id}/..%2F..%2Forbitwrapped.db`, cookie)).status, 404);
   assert.equal((await call("POST", "/api/videos", other, { project: preview.body.id })).status, 409);
   const bold = (await call("POST", "/api/previews", cookie, { ...choices, theme: "bold" })).body;
@@ -215,6 +226,26 @@ test("checks uploaded music", async () => {
   assert.deepEqual(readdirSync(`${dir}/data/uploads`), ["1"]);
   await loadYear(cookie);
   assert.equal((await call("POST", "/api/previews", cookie, { ...choices, music: "upload" })).status, 201);
+});
+
+test("offers themes and music added by hand, and keeps its secrets from their videos", async () => {
+  const { cookie } = await signIn("alex-key");
+  await loadYear(cookie);
+  writeFileSync(`${dir}/themes/neon.zip`, zip(theme({ music: "tone.mp3" })));
+  writeFileSync(`${dir}/music/tone.mp3`, readFileSync(`${dir}/tone.mp3`));
+  const { body } = await call("GET", "/api/overview", cookie);
+  assert.deepEqual(body.themes.find((t: any) => t.id === "neon"), { id: "neon", name: "Neon", music: "tone.mp3", scenes: [{ id: "intro", title: "Opening" }] });
+  assert.deepEqual(body.tracks.at(-1), { file: "tone.mp3", title: "tone", artist: "" });
+  const preview = await call("POST", "/api/previews", cookie, { ...choices, theme: "neon", music: "tone.mp3" });
+  assert.deepEqual([preview.status, preview.body.scenes], [201, ["intro"]]);
+  const { id } = (await call("POST", "/api/videos", cookie, { project: preview.body.id })).body;
+  await until(async () => (await call("GET", "/api/videos", cookie)).body.find((v: any) => v.id === id && v.status === "done"));
+  const env = readFileSync(`${dir}/render-env`, "utf8");
+  assert.match(env, /^PATH=/m);
+  assert.doesNotMatch(env, /a-test-secret|test-client-secret/);
+  execFileSync("rm", [`${dir}/themes/neon.zip`, `${dir}/music/tone.mp3`]);
+  assert.equal((await call("POST", "/api/previews", cookie, { ...choices, theme: "neon" })).status, 400);
+  assert.equal((await call("POST", "/api/previews", cookie, { ...choices, music: "tone.mp3" })).status, 400);
 });
 
 test("keeps keys out of its files, and remembers people only when asked", async () => {

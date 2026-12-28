@@ -1,6 +1,6 @@
 // Who becomes an admin, what only admins can do, and what they see about others.
 import assert from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { after, before, mock, test } from "node:test";
@@ -8,6 +8,7 @@ import { Admins } from "../src/admins.ts";
 import { BookOrbit } from "../src/bookorbit.ts";
 import { InsightsReader } from "../src/insights.ts";
 import type { Session } from "../src/sessions.ts";
+import { makeZip } from "../src/zip.ts";
 import { fakeBookOrbit, KEYS, revoked, YEAR } from "./fake-bookorbit.ts";
 import { fakeOidc, next } from "./fake-oidc.ts";
 
@@ -20,7 +21,7 @@ const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 async function startApp(more: Record<string, string> = {}) {
   app = spawn("node", ["src/server.ts"], {
-    env: { ...process.env, PATH: `${dir}/bin:${process.env.PATH}`, PORT: "18083", PUBLIC_URL: APP, BOOKORBIT_URL: HOME, DATA_DIR: `${dir}/data`, ORBITWRAPPED_SECRET: "a-test-secret-that-is-long-enough-123", ADMINS: "alex", OIDC_ISSUER: "http://localhost:13894/app/", OIDC_CLIENT_ID: "orbitwrapped", OIDC_CLIENT_SECRET: "test-client-secret", OIDC_ADMIN_GROUP: "wrapped admins", OIDC_GROUPS_CLAIM: "", BOOKORBIT_ADMIN_KEY: "admin-key", ...more },
+    env: { ...process.env, PATH: `${dir}/bin:${process.env.PATH}`, PORT: "18083", PUBLIC_URL: APP, BOOKORBIT_URL: HOME, DATA_DIR: `${dir}/data`, THEMES_DIR: `${dir}/themes`, MUSIC_DIR: `${dir}/music`, ORBITWRAPPED_SECRET: "a-test-secret-that-is-long-enough-123", ADMINS: "alex", OIDC_ISSUER: "http://localhost:13894/app/", OIDC_CLIENT_ID: "orbitwrapped", OIDC_CLIENT_SECRET: "test-client-secret", OIDC_ADMIN_GROUP: "wrapped admins", OIDC_GROUPS_CLAIM: "", BOOKORBIT_ADMIN_KEY: "admin-key", ...more },
   });
   for (const stream of [app.stdout!, app.stderr!]) stream.setEncoding("utf8").on("data", (text: string) => (output += text));
   for (let i = 0; i < 100 && app.exitCode === null; i++) {
@@ -104,6 +105,7 @@ test("makes members of the provider's group admins, with and without a key of th
   const bo = { preferred_username: "bo" };
   assert.equal(await isAdmin((await sso({ ...bo, groups: ["readers", "wrapped admins"] }, "bo-1")).cookie), true);
   assert.equal(await isAdmin((await sso({ ...bo, groups: "wrapped admins" }, "bo-1")).cookie), true);
+  assert.equal((await call("GET", "/api/admin/themes/cosmic", (await sso({ ...bo, groups: "wrapped admins" }, "bo-1")).cookie)).status, 200);
   for (const groups of [undefined, [], "readers", ["wrapped"], ["Wrapped Admins"], "readers wrapped admins", { "wrapped admins": true }]) assert.equal(await isAdmin((await sso({ ...bo, groups }, "bo-1")).cookie), false, JSON.stringify(groups));
 
   // Nobody in BookOrbit has this name, so they link a key, and keep what the provider said about them.
@@ -270,6 +272,69 @@ test("works without a secret too, except for runs", async () => {
   for (const [method, path] of ROUTES) assert.equal((await call(method, path, reader, method === "GET" ? undefined : {})).status, 403, `${method} ${path}`);
   assert.equal((await call("POST", "/api/admin/runs", admin, {})).status, 404);
   assert.equal((await call("GET", "/api/overview", admin)).body.runs, null);
+});
+
+// The app still runs without single sign-on and without a secret here, so these two need neither.
+/** A theme that is as small as one can be. */
+const themeZip = (id: string, name: string) => makeZip(Object.entries({
+  "theme.json": JSON.stringify({ format: 1, id, name, author: "Pat Example", description: "Plain.", license: "MIT", music: null }),
+  "theme.css": "body { color: white }",
+  "lib.js": "",
+  "scenes/01-intro.js": 'scene({ id: "intro", title: "Intro", seconds: 3, build() {} });',
+}).map(([path, text]) => ({ path, data: Buffer.from(text) })));
+
+test("lets admins add, export and remove themes for everyone", async () => {
+  const admin = await signIn("dee-key");
+  const reader = await signIn("bo-key");
+  const offered = async () => (await call("GET", "/api/overview", reader)).body.themes.map((t: any) => t.name);
+  const before = await offered();
+  assert.equal((await call("POST", "/api/admin/themes", reader, themeZip("plain", "Plain"))).status, 403);
+  assert.equal((await call("POST", "/api/admin/themes", admin, Buffer.from("not a zip"))).status, 400);
+  assert.equal((await call("POST", "/api/admin/themes", admin, Buffer.alloc(41 * 1024 ** 2))).status, 413);
+  assert.equal((await call("POST", "/api/admin/themes", admin, themeZip("cosmic", "Mine"))).status, 400);
+  assert.deepEqual(await offered(), before);
+
+  assert.deepEqual((await call("POST", "/api/admin/themes", admin, themeZip("plain", "Plain"))).body, { id: "plain", name: "Plain" });
+  assert.deepEqual((await offered()).filter((name: string) => !before.includes(name)), ["Plain"]);
+  await call("POST", "/api/admin/themes", admin, themeZip("plain", "Plainer"));
+  assert.deepEqual((await offered()).filter((name: string) => !before.includes(name)), ["Plainer"]);
+
+  const zip = await call("GET", "/api/admin/themes/plain", admin);
+  assert.deepEqual([zip.status, zip.headers.get("content-disposition")], [200, 'attachment; filename="plain.zip"']);
+  assert.ok(zip.body.equals(themeZip("plain", "Plainer")));
+  assert.equal((await call("GET", "/api/admin/themes/cosmic", admin)).body.subarray(0, 2).toString(), "PK");
+  assert.equal((await call("GET", "/api/admin/themes/nothing", admin)).status, 400);
+
+  assert.equal((await call("DELETE", "/api/admin/themes/cosmic", admin)).status, 400);
+  assert.equal((await call("DELETE", "/api/admin/themes/plain", reader)).status, 403);
+  assert.equal((await call("DELETE", "/api/admin/themes/plain", admin)).status, 200);
+  assert.deepEqual(await offered(), before);
+});
+
+test("lets admins add and remove music for everyone, and shows files that can't be used", async () => {
+  const admin = await signIn("dee-key");
+  const reader = await signIn("bo-key");
+  const offered = async () => (await call("GET", "/api/overview", reader)).body.tracks.filter((t: any) => t.file.startsWith("My "));
+  execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "sine=d=6", `${dir}/tone.mp3`]);
+  const tone = readFileSync(`${dir}/tone.mp3`);
+  const path = `/api/admin/music?${new URLSearchParams({ file: "My song.mp3", title: "Für alle", artist: "Pat", license: "CC0", source: "" })}`;
+  assert.equal((await call("POST", path, reader, tone)).status, 403);
+  assert.equal((await call("POST", path, admin, Buffer.from("not audio"))).status, 400);
+  assert.equal((await call("POST", path, admin, Buffer.alloc(26 * 1024 ** 2))).status, 413);
+  assert.equal((await call("POST", "/api/admin/music?file=../x.mp3&title=X", admin, tone)).status, 400);
+  assert.deepEqual(await offered(), []);
+  assert.equal((await call("POST", path, admin, tone)).status, 201);
+  assert.deepEqual(await offered(), [{ file: "My song.mp3", title: "Für alle", artist: "Pat" }]);
+
+  writeFileSync(`${dir}/music/broken.mp3`, "not audio");
+  const { tracks, problems } = (await call("GET", "/api/admin/files", admin)).body;
+  assert.equal(tracks.find((t: any) => t.file === "My song.mp3").from, "added");
+  assert.deepEqual(problems.map((p: any) => p.file), ["broken.mp3"]);
+
+  assert.equal((await call("DELETE", "/api/admin/music/space-synth-wave.m4a", admin)).status, 400);
+  assert.equal((await call("DELETE", "/api/admin/music/My%20song.mp3", reader)).status, 403);
+  assert.equal((await call("DELETE", "/api/admin/music/My%20song.mp3", admin)).status, 200);
+  assert.deepEqual(await offered(), []);
 });
 
 test("reads groups from another claim, and refuses settings that can't work", async () => {

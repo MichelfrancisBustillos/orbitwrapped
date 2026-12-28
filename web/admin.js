@@ -43,6 +43,45 @@ function readerRow(reader) {
   return el("tr", {}, el("th", { scope: "row" }, reader.name, about), cell("First sign-in", moment(reader.firstSignIn)), cell("Last sign-in", moment(reader.lastSignIn)), cell("Created a video", reader.madeVideo ? "Yes" : "No"), cell("Exported it", reader.exported ? "Yes" : "No"));
 }
 
+/** A theme or track. `remove` is null for those that can't be removed here. */
+function fileRow(name, about, more, remove) {
+  const row = el("div", { className: "person" }, el("span", { className: "about" }, name, ...about.filter(Boolean).map((textContent) => el("small", { textContent }))), ...more);
+  if (remove) {
+    const button = el("button", { className: "quiet", textContent: "Remove", ariaLabel: `Remove ${name}` });
+    button.addEventListener("click", () => attempt(remove.error, async () => {
+      if (!confirm(`Remove ${name} for everyone? Finished videos stay.`)) return;
+      await api("DELETE", remove.path);
+      await loadFiles();
+    }));
+    row.append(button);
+  }
+  return row;
+}
+const TRACK_ORIGINS = { bundled: "Comes with OrbitWrapped", added: "Added", theme: "Part of a theme" };
+async function loadFiles() {
+  const { themes, tracks, problems } = await api("GET", "/api/admin/files");
+  $("#themes").replaceChildren(...themes.map((t) => fileRow(
+    t.name,
+    [t.description, `By ${t.author}. ${t.bundled ? "Comes with OrbitWrapped" : "Added"}.`],
+    [el("a", { className: "quiet", href: `/api/admin/themes/${t.id}`, textContent: "Download", ariaLabel: `Download ${t.name}` })],
+    t.bundled ? null : { path: `/api/admin/themes/${t.id}`, error: $("#theme-error") },
+  )));
+  $("#tracks").replaceChildren(...tracks.map((t) => fileRow(
+    t.title,
+    [[t.artist && `By ${t.artist}`, t.license, TRACK_ORIGINS[t.from]].filter(Boolean).join(". ") + "."],
+    [],
+    t.from === "added" ? { path: `/api/admin/music/${encodeURIComponent(t.file)}`, error: $("#track-error") } : null,
+  )));
+  $("#problems").hidden = !problems.length;
+  $("#problems ul").replaceChildren(...problems.map((p) => el("li", {}, el("strong", { textContent: p.file }), el("small", { textContent: p.problem }))));
+  const theme = $("#theme").value, chosen = $("#music").options.length > 0, music = $("#music").value;
+  $("#theme").replaceChildren(...themes.map((t) => el("option", { value: t.id, textContent: t.name })));
+  $("#music").replaceChildren(...tracks.map(trackOption), el("option", { value: "", textContent: "No music" }));
+  // Keeps what was chosen, also no music, unless it was just removed.
+  $("#theme").value = themes.some((t) => t.id === theme) ? theme : themes[0].id;
+  $("#music").value = chosen && (!music || tracks.some((t) => t.file === music)) ? music : info.defaultTrack;
+}
+
 async function attempt(error, action) {
   error.textContent = "";
   try {
@@ -104,14 +143,39 @@ $("#run-form").addEventListener("submit", async (event) => {
   countChosen();
 });
 
+$("#theme-file").addEventListener("change", async ({ target }) => {
+  const file = target.files[0];
+  target.value = "";
+  if (!file) return;
+  target.disabled = true;
+  await attempt($("#theme-error"), async () => {
+    await api("POST", "/api/admin/themes", file);
+    await loadFiles();
+  });
+  target.disabled = false;
+});
+$("#track-file").addEventListener("change", ({ target }) => ($("#track-title").value ||= target.files[0]?.name.replace(/\.[^.]+$/, "") ?? ""));
+$("#track-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = $("#track-form .button"), file = $("#track-file").files[0];
+  button.disabled = true;
+  await attempt($("#track-form .error"), async () => {
+    // The server only keeps plain file names. The title can have any letters.
+    const name = file.name.normalize("NFKD").replace(/[^\w .()-]+/g, "").replace(/^\W+/, "");
+    const details = { file: name, title: $("#track-title").value, artist: $("#track-artist").value, license: $("#track-license").value, source: $("#track-source").value };
+    await api("POST", `/api/admin/music?${new URLSearchParams(details)}`, file);
+    $("#track-form").reset();
+    await loadFiles();
+  });
+  button.disabled = false;
+});
+
 attempt($("#page-error"), async () => {
   await load();
   $("#year").replaceChildren(...info.years.map((y) => el("option", { value: y, textContent: y })));
   // In January the year people want to look back on is the one that just ended.
   if (new Date().getMonth() === 0) $("#year").selectedIndex = 1;
-  $("#theme").replaceChildren(...info.themes.map((t) => el("option", { value: t.id, textContent: t.title })));
-  $("#music").replaceChildren(...info.tracks.map(trackOption), el("option", { value: "", textContent: "No music" }));
-  $("#music").value = info.defaultTrack;
+  await loadFiles();
   $("#readers tbody").replaceChildren(...(await api("GET", "/api/admin/readers")).map(readerRow));
   $("#admin-body").hidden = false;
   if (!info.people.length) return;

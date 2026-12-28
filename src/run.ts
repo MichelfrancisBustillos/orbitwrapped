@@ -1,9 +1,9 @@
 import { spawn } from "node:child_process";
 
 /** Runs a program and returns what it printed. Throws with its last line when it fails or takes too long. */
-export function run(command: string, args: string[], input?: Buffer, timeout = 300_000): Promise<{ stdout: string; stderr: string }> {
+export function run(command: string, args: string[], input?: Buffer, timeout = 300_000, env = process.env): Promise<{ stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { stdio: ["pipe", "pipe", "pipe"], timeout, killSignal: "SIGKILL" });
+    const child = spawn(command, args, { stdio: ["pipe", "pipe", "pipe"], timeout, killSignal: "SIGKILL", env });
     let stdout = "";
     let stderr = "";
     child.stdout.setEncoding("utf8").on("data", (text: string) => (stdout += text));

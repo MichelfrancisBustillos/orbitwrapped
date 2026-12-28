@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { mkdirSync, renameSync, rmSync } from "node:fs";
 import { availableParallelism, totalmem } from "node:os";
+import { withoutSecrets } from "./env.ts";
 import type { Job, Store } from "./store.ts";
 
 const TIMEOUT_MS = 45 * 60_000;
@@ -74,7 +75,7 @@ export class Renderer {
     mkdirSync(this.#scratchDir);
     const output = `${this.#scratchDir}/video.mp4`;
     const args = ["-n", "10", "hyperframes", "render", this.#projectDir(job.project), ...(gpu ? ["--browser-gpu", "--gpu", "--crf", GPU_QUALITY] : ["--no-browser-gpu"]), "--workers", String(workers()), "--output", output];
-    const child = spawn("nice", args, { detached: true, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn("nice", args, { detached: true, stdio: ["ignore", "pipe", "pipe"], env: withoutSecrets() });
     this.#current = { id: job.id, child };
     const timer = setTimeout(() => this.#kill(), TIMEOUT_MS);
 

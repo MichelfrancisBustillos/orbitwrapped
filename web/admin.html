@@ -50,6 +50,37 @@
     </form>
     <section id="videos" hidden><h2>Videos</h2><ul></ul></section>
     <section>
+      <h2>Themes</h2>
+      <p class="hint">Everyone can choose these. Download one as a zip to share it or to start your own.</p>
+      <div id="themes"></div>
+      <label class="quiet file">Add a theme<input id="theme-file" type="file" accept=".zip,application/zip"></label>
+      <p class="hint">A zip of up to 40 MB. A theme with the same id as one you added replaces it. Themes contain code, so only add ones from people you trust.</p>
+      <p class="error" id="theme-error" role="alert"></p>
+    </section>
+    <section>
+      <h2>Music</h2>
+      <p class="hint">Everyone can choose these. Only add music you may share.</p>
+      <div id="tracks"></div>
+      <details>
+        <summary>Add a track</summary>
+        <form id="track-form">
+          <div><label for="track-file">File</label><input id="track-file" type="file" accept=".mp3,.wav,.flac,.ogg,.m4a,.aac,audio/*" required><p class="hint">Up to 25 MB.</p></div>
+          <div><label for="track-title">Title</label><input id="track-title" maxlength="200" autocomplete="off" required></div>
+          <div><label for="track-artist">Artist</label><input id="track-artist" maxlength="200" autocomplete="off"></div>
+          <div><label for="track-license">Licence</label><input id="track-license" maxlength="200" autocomplete="off"></div>
+          <div><label for="track-source">Where it comes from</label><input id="track-source" maxlength="200" autocomplete="off"></div>
+          <button class="button">Add</button>
+          <p class="error" role="alert"></p>
+        </form>
+      </details>
+      <p class="error" id="track-error" role="alert"></p>
+    </section>
+    <section id="problems" hidden>
+      <h2>Files that can't be used</h2>
+      <p class="hint">These are in the themes or music folder, but nobody can choose them.</p>
+      <ul></ul>
+    </section>
+    <section>
       <h2>Everyone who signed in</h2>
       <p class="hint">This never shows what someone read. A video counts as exported once its owner downloaded it or made a share link.</p>
       <table id="readers">

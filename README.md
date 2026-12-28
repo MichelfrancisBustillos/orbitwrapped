@@ -26,9 +26,10 @@ The books, authors and covers in these pictures are invented.
 - Lets people leave out whole libraries or book types, such as comics and magazines, so they don't count at all.
 - Lets people hide scenes, and hide books so they are never named or shown.
 - Comes with four free tracks. People can also upload their own, up to 25 MB.
+- Takes more [themes and music](#add-themes-and-music). A theme is a single zip that you can share.
 - Shares the video straight from a phone or computer to other apps, through the device's own share sheet.
 - Creates share links that expire, with no account needed to watch.
-- Has an [admin console](#admins) that shows who has signed in and, if you set it up, creates videos for many people at once.
+- Has an [admin console](#admins) for adding themes and music, seeing who has signed in and, if you set it up, creating videos for many people at once.
 - Optionally, lets people use it with their own BookOrbit server.
 - Optionally, signs people in with any OpenID Connect provider, such as Authentik, with or without a key of their own.
 - Optionally, creates videos on an NVIDIA graphics card.
@@ -40,7 +41,7 @@ It never changes anything in BookOrbit. If you let people use it [without API ke
 You need Docker with Compose on an x86-64 machine, about 2 GB of disk space, and a BookOrbit server, version 3.13.0 or newer, with API keys turned on.
 
 ```sh
-mkdir orbitwrapped && cd orbitwrapped
+mkdir -p orbitwrapped/themes orbitwrapped/music && cd orbitwrapped
 curl -fsSLO https://raw.githubusercontent.com/MichelfrancisBustillos/orbitwrapped/main/compose.yaml
 curl -fsSL -o .env https://raw.githubusercontent.com/MichelfrancisBustillos/orbitwrapped/main/.env.example
 ```
@@ -53,7 +54,7 @@ docker compose up -d
 
 Open the address you set as `PUBLIC_URL`.
 
-To update, run `docker compose pull`, then the same command again.
+To update, run `docker compose pull`, then the same command again. If you installed version 1.0.0, also download `compose.yaml` again and create the folders `themes` and `music` next to it.
 
 ## Settings
 
@@ -151,6 +152,99 @@ Select **Share** next to a finished video, wait until it is ready, then select *
 
 Libraries that someone hides from their statistics in BookOrbit never reach OrbitWrapped.
 
+## Add themes and music
+
+The easiest way is the [admin console](#admins). You can also use the two folders next to `compose.yaml`, which hold everything that was added either way:
+
+| Folder | What goes in |
+| --- | --- |
+| `themes` | Theme zips, just as you got them. Don't unpack them. |
+| `music` | MP3, WAV, FLAC, OGG, M4A or AAC files of at least 5 seconds, up to 25 MB each. |
+
+Copy a file in and reload the page. No restart is needed. Everyone who uses your site can then choose it. Delete the file to take it away again. The themes and music that come with OrbitWrapped always stay, and nothing you add can replace them.
+
+If a theme or track doesn't show up, the admin console and `docker compose logs orbitwrapped` say why.
+
+The app itself runs as user 1000. On Linux, if your own user has another number, let the app write to the folders with `sudo chown 1000 themes music`. The admin console needs that to add and remove files. Only reading is needed for files you copy in yourself.
+
+Tracks go by their file name. To show a title and an artist, add a `tracks.json` to the folder:
+
+```json
+[
+  { "file": "my-song.mp3", "title": "My Song", "artist": "Someone", "license": "CC0-1.0", "source": "https://example.com/my-song" }
+]
+```
+
+### Only add themes you trust
+
+A theme is a small program, so OrbitWrapped treats every added one as if a stranger wrote it:
+
+- **The zip** is checked before anything is unpacked. Paths that lead outside, links, unknown types of file and zips that unpack to more than 80 MB are refused.
+- **Previews** run in a sandboxed frame. The theme can't act as the person watching, read their session or reach the rest of the app, and it may only load its own files.
+- **Videos** are created without network access.
+- **The scene list** is read by a separate program that can't open files or start others.
+
+Some risk remains:
+
+- **A theme sees the year it shows**: the name, books and numbers in that video. In a preview, browsers leave it one way to send those out that a page can't close, which is a direct WebRTC connection.
+- **A theme can show anything**, including wrong numbers or an offensive picture.
+- **A theme can waste time.** A bad one can freeze its preview or take up to 45 minutes to fail as a video.
+- **The browser that draws videos runs without its own sandbox**, because containers don't allow it. A theme that uses a security hole in that browser could read what the container can, including the saved data and settings. Keep the image up to date.
+
+### Make a theme
+
+The quickest start is a copy of a theme that works. In a copy of this repository:
+
+1. Copy `themes/bold` to a folder outside `themes`, such as `neon`.
+2. Edit `neon/theme.json`. All fields are needed, and there can't be others:
+
+   ```json
+   {
+     "format": 1,
+     "id": "neon",
+     "name": "Neon",
+     "author": "Your name",
+     "description": "One sentence about how it looks.",
+     "license": "MIT",
+     "music": "space-synth-wave.m4a"
+   }
+   ```
+
+   `id` is up to 40 lower-case letters, digits and hyphens, and has to be new. `music` is the track that suits the theme best, or `null`.
+3. Change the look:
+
+   | File | What it holds |
+   | --- | --- |
+   | `theme.css` | Fonts, colors and layout. |
+   | `lib.js` | What several scenes use, and `THEME`: the fonts to load, the background, and how one scene leaves for the next. |
+   | `scenes/*.js` | One scene each, in the order of their names. |
+   | `fonts/`, `images/` | Optional. WOFF2 fonts, and JPEG, PNG, WebP or SVG pictures. |
+   | `music/` | Optional. Tracks that come with the theme, and a `tracks.json` as above. |
+
+4. Zip it, add the zip in the admin console or copy it into your `themes` folder, and look at the preview:
+
+   ```sh
+   cd neon && zip -r ../neon.zip .
+   ```
+
+Each scene calls `scene({ id, title, seconds, show, build })`. `show(Y)` says whether the year has enough for it, and `build({ stage, tl, at, end, rise, Y })` adds elements to `stage` and movement to `tl`, a [GSAP](https://gsap.com/docs/v3/GSAP/Timeline/) timeline. `Y` is the year. `data/sample/year.json` shows everything in it. `themes/shared.js` has helpers for text, covers and numbers.
+
+Keep in mind:
+
+- **Movement must depend only on the timeline.** Frames are drawn one by one and out of order, so timers, `Date`, `Math.random` and CSS animations give broken videos.
+- **Test the years that aren't average.** `data/light` has very little reading and `data/extreme` very long titles and large numbers.
+- **Keep text between 120 and 888 across and 288 and 1248 down.** Social apps cover the rest of the 1080x1920 picture with buttons.
+- **There is no network, storage or `eval`.** Everything has to be in the zip, or be one of the app's fonts in `../fonts/`.
+- **Limits:** the zip up to 40 MB, 300 files, 30 scenes, and 0.5 to 30 seconds for each scene, 180 in all. File names use plain letters, digits, spaces, hyphens and dots.
+
+### Share a theme
+
+Give people the zip. They add it in their admin console or copy it into their own `themes` folder. Before you share:
+
+- Use only fonts, pictures and music that you may pass on, and add their licences as text files.
+- Say in `license` what others may do with your theme. GSAP has its own [terms](#licence-and-credits), but it isn't part of the zip.
+- To publish a new version, keep the `id`. A zip with the same `id` replaces the old one if it replaces the file, so keep the file name `<id>.zip` too.
+
 ## Admins
 
 Admins get an **Admin** link at the top of the page. There are three ways to become one:
@@ -168,7 +262,15 @@ Admins get an **Admin** link at the top of the page. There are three ways to bec
 - **An hour after signing in**, opening the admin page sends people through single sign-on again to check that they are still in the group. Most providers do this without asking for anything. The same goes for people in `ADMINS` who use single sign-on without a key.
 - **People from other servers** are never admins.
 
-The admin console lists everyone who has signed in, whether with a key, a password or single sign-on: their name, username, first and last sign-in, whether they created a video, and whether they exported it, which means downloaded it or made a share link. It never shows what they read, or their keys.
+In the admin console, admins can:
+
+- **Add and remove themes and music** that everyone on your site can use. They end up in the [folders described above](#add-themes-and-music). Only what was added can be removed, and finished videos stay.
+- **Download any theme as a zip**, to share it or to start one of their own.
+- **See who uses the site.**
+
+Everyone who becomes an admin can add themes, and themes contain code. Read [Only add themes you trust](#only-add-themes-you-trust) first.
+
+The list of people shows everyone who has signed in, whether with a key, a password or single sign-on: their name, username, first and last sign-in, whether they created a video, and whether they exported it, which means downloaded it or made a share link. It never shows what they read, or their keys.
 
 ## Admin runs
 
@@ -261,9 +363,9 @@ Anyone can still add their own key on their page to get everything.
 - **Hidden books** are never named or shown, and don't count toward top authors. They still count in totals such as books finished and hours.
 - **Videos, share links, uploaded music and collected reading** are deleted after 30 days, and previews after about a day. The name, hidden books, hidden scenes, and left-out types and libraries someone last chose are kept.
 - **Share links** let anyone who has them watch and download. Pages ask search engines not to list them. The owner can turn a link off at any time. Apps where someone pastes a link show the name in the video and the year, and may keep showing them after the link ends.
-- **Outside connections** go only to your BookOrbit server and, if you use them, your sign-in provider and the servers people bring. Rendering happens inside the container.
+- **Outside connections** go only to your BookOrbit server and, if you use them, your sign-in provider and the servers people bring. Rendering happens inside the container, without network access.
 
-Everything is stored in the `data` volume. `docker compose down` keeps it, and `docker compose down -v` deletes it for good.
+Everything is stored in the `data` volume, except added themes and music, which stay in their folders. `docker compose down` keeps the volume, and `docker compose down -v` deletes it for good.
 
 ## Troubleshooting
 
@@ -280,6 +382,8 @@ Everything is stored in the `data` volume. `docker compose down` keeps it, and `
 | "To make your video, share your reading insights first" | Turn on Insight sharing in BookOrbit. See [Without API keys](#without-api-keys). |
 | "BookOrbit has no account with your username" | The username at your sign-in provider and in BookOrbit must be the same, including capitals. New people have to open BookOrbit once first. |
 | "This site's own BookOrbit key doesn't work" | `BOOKORBIT_ADMIN_KEY` may have expired, or lack write access or the "View user activity" permission. The log says more. |
+| An added theme or track isn't listed | The admin console says why, and so does the log: `docker compose logs orbitwrapped` |
+| "OrbitWrapped can't change its themes folder" or "music folder" | Run `sudo chown 1000 themes music` next to `compose.yaml`. |
 | Videos fail or are slow | Raise `MEMORY` and `CPUS` together, about 1 GB for each CPU. |
 
 ## Development

@@ -2,6 +2,9 @@ import { existsSync } from "node:fs";
 import { run } from "./run.ts";
 
 const MIN_SECONDS = 5;
+export const MAX_MUSIC = 25 * 1024 ** 2;
+/** The types of file a track can be. */
+export const AUDIO = [".mp3", ".wav", ".flac", ".ogg", ".m4a", ".aac"];
 // Social apps play video at about this level, so nothing is turned down or sounds quiet.
 const LOUDNESS = "I=-16:TP=-1.5:LRA=11";
 // Uploads are untrusted. Playlist formats could make FFmpeg open other files or addresses, so only plain audio is read.

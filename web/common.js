@@ -19,7 +19,7 @@ async function api(method, path, body) {
 }
 
 const day = (time) => new Date(time).toLocaleDateString(undefined, { month: "long", day: "numeric" });
-const trackOption = (t) => el("option", { value: t.file, textContent: `${t.title}, by ${t.artist}` });
+const trackOption = (t) => el("option", { value: t.file, textContent: t.artist ? `${t.title}, by ${t.artist}` : t.title });
 const isActive = (video) => !["done", "failed"].includes(video.status);
 
 /** Whether this browser can hand a video to other apps. Only on https and localhost, and not in Firefox. */
@@ -39,7 +39,8 @@ function shareControl(video, path) {
     button.textContent = "Getting it ready…";
     note.textContent = "";
     try {
-      const response = await fetch(`${path}/file`);
+      // "download" counts it as exported in the admin console.
+      const response = await fetch(`${path}/file?download`);
       if (!response.ok) throw new Error(`The video answered ${response.status}`);
       file = new File([await response.blob()], `orbitwrapped-${video.year}.mp4`, { type: "video/mp4" });
       note.textContent = "Once you post it, OrbitWrapped can't take it back.";

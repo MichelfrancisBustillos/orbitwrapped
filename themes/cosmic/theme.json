@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "id": "cosmic",
+  "name": "Cosmic",
+  "author": "OrbitWrapped",
+  "description": "The year as a small solar system, with covers in orbit.",
+  "license": "MIT",
+  "music": "space-synth-wave.m4a"
+}
