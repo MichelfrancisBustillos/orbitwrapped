@@ -1,0 +1,18 @@
+@font-face { font-family: "Pixel Local"; src: url("../fonts/pressstart2p.ttf") format("truetype"); font-weight: 400; }
+@font-face { font-family: "Figtree Local"; src: url("../fonts/figtree.woff2") format("woff2"); font-weight: 300 900; }
+* { box-sizing: border-box; margin: 0; }
+html, body { background: #07070F; }
+/* Letters the pixel font lacks come from Figtree. */
+#root { position: relative; width: 1080px; height: 1920px; overflow: hidden; background: #07070F; color: #F4F4FF; font-family: "Pixel Local", "Figtree Local", sans-serif; }
+.fill { position: absolute; inset: 0; }
+.stage { overflow: hidden; }
+.head { font-size: 40px; line-height: 1.4; }
+.lead { font-size: 32px; line-height: 1.5; }
+.small { font-size: 27px; line-height: 1.5; }
+.one { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.two { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.cover { object-fit: cover; display: block; flex: none; border: 6px solid #F4F4FF; }
+.blank { background: #FF2E88; }
+/* Text stays inside x 120-888, y 288-1248, clear of social app buttons. The game fills the frame. */
+.col { position: absolute; left: 120px; top: 292px; width: 768px; }
+.row { display: flex; justify-content: space-between; align-items: baseline; gap: 24px; }

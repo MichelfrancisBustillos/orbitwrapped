@@ -38,6 +38,10 @@ OrbitWrapped is a small self-hosted web app that sits next to your BookOrbit ser
 
 ![Five scenes of the Bookshelf theme: the year as four fat books, a spine for every finished book, the top books as a pile, the reading type on a gilded cover, and a highlight in an open book](docs/images/bookshelf.jpg)
 
+**Arcade**
+
+![Five scenes of the Arcade theme: the title screen, an invader for every finished book, the high scores, a wall of bricks with a brick for every day, and the reading type as a character](docs/images/arcade.jpg)
+
 The books, authors and covers in these pictures are invented.
 
 ## What it does
@@ -289,7 +293,7 @@ OrbitWrapped's own code is under the [MIT licence](LICENSE). These parts have th
 | Part | Licence |
 | --- | --- |
 | [GSAP](https://gsap.com), which animates the scenes (`assets/gsap.min.js`) | [GSAP Standard "No Charge" licence](https://gsap.com/standard-license). It is not open source. Read it before you build something else on this code. |
-| [Unbounded](https://github.com/googlefonts/unbounded), [Figtree](https://github.com/erikdkennedy/figtree), [EB Garamond](https://github.com/octaviopardo/EBGaramond12), [Courier Prime](https://github.com/quoteunquoteapps/CourierPrime), [Anton](https://github.com/googlefonts/AntonFont) and [Bangers](https://github.com/googlefonts/bangers) fonts | [SIL Open Font License 1.1](assets/fonts/OFL.txt) |
+| [Unbounded](https://github.com/googlefonts/unbounded), [Figtree](https://github.com/erikdkennedy/figtree), [EB Garamond](https://github.com/octaviopardo/EBGaramond12), [Courier Prime](https://github.com/quoteunquoteapps/CourierPrime), [Anton](https://github.com/googlefonts/AntonFont), [Bangers](https://github.com/googlefonts/bangers) and [Press Start 2P](https://github.com/codeman38/PressStart2P) fonts | [SIL Open Font License 1.1](assets/fonts/OFL.txt) |
 | [HyperFrames](https://github.com/heygen-com/hyperframes), which renders the video (installed in the image) | Apache 2.0 |
 | [FFmpeg](https://ffmpeg.org) (installed in the image) | GPL build from [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds), made from FFmpeg commit [`1a748fe2cd`](https://github.com/FFmpeg/FFmpeg/commit/1a748fe2cd) |
 | [Chrome Headless Shell](https://github.com/GoogleChromeLabs/chrome-for-testing), which draws the frames (installed in the image) | Chromium's BSD licence and those of its parts |
@@ -306,5 +310,6 @@ The bundled music is dedicated to the public domain (CC0). Thank you to its arti
 - [Midnight Cruiser](https://opengameart.org/content/midnight-cruiser) by Zane Little Music
 - [Jazzy Battle Theme](https://opengameart.org/content/jazzy-battle-theme) by MintoDog
 - [LaDaDa Guitar](https://opengameart.org/content/ladada-guitar) by Alex McCulloch (Pro Sensory)
+- [It Takes A Hero](https://opengameart.org/content/it-takes-a-hero) by Zane Little Music
 
 BookOrbit and Spotify are names of their respective owners.
