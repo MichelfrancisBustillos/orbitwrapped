@@ -29,6 +29,7 @@ async function startApp(more: Record<string, string> = {}) {
   throw new Error(`The app did not start:\n${output}`);
 }
 async function stopApp() {
+  if (app.exitCode !== null) return;
   const closed = new Promise((done) => app.on("close", done));
   app.kill("SIGTERM");
   await closed;
@@ -228,4 +229,23 @@ test("reads groups from another claim, and refuses settings that can't work", as
     await assert.rejects(startApp(settings), problem);
     await startApp();
   }
+});
+
+test("sends someone whose hour is over through single sign-on again", async () => {
+  await stopApp();
+  writeFileSync(`${dir}/clock`, "0");
+  // NODE_OPTIONS takes out double quotes.
+  const shift = "import{readFileSync}from'node:fs';const%20now=Date.now;Date.now=()=>now()+Number(readFileSync(process.env.CLOCK))";
+  await startApp({ CLOCK: `${dir}/clock`, NODE_OPTIONS: `--import=data:text/javascript,${shift}` });
+  const { cookie } = await sso({ preferred_username: "bo", groups: ["wrapped admins"] }, "bo-1");
+  const reader = (await sso({ preferred_username: "bo", groups: [] }, "bo-1")).cookie;
+  assert.equal((await call("GET", "/admin", cookie)).status, 200);
+  writeFileSync(`${dir}/clock`, "3600000");
+  const page = await call("GET", "/admin", cookie);
+  assert.deepEqual([page.status, page.headers.get("location")], [302, "/auth/sso?to=admin"]);
+  const refused = await call("GET", "/api/admin/readers", cookie);
+  assert.deepEqual([refused.status, /Reload this page/.test(refused.body.error)], [403, true]);
+  // The link stays, because opening it is how to confirm.
+  assert.equal((await call("GET", "/api/overview", cookie)).body.admin, true);
+  assert.equal((await call("GET", "/admin", reader)).status, 200);
 });
